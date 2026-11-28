@@ -232,7 +232,7 @@
 
 @section('page-header')
     <h1>Accident Reports</h1>
-    <p>View and manage safety incidents, impact telemetry, and accident response logs</p>
+    <p>View and manage safety incidents, bicycle reports, and administrator responses</p>
 @endsection
 
 @section('actions')
@@ -272,6 +272,13 @@
                     $mapParams['lng'] = $accident->gpsLocation['lng'];
                 }
                 $rentalRef = $accident->rentalId ? ('#' . $accident->rentalId) : ($accident->bicycle?->currentRental ? ('#' . $accident->bicycle->currentRental->id) : null);
+                $classification = strtoupper((string) ($accident->sensorContext['classification'] ?? ''));
+                $displayDescription = match ($classification) {
+                    'POTENTIAL_FALL' => 'The bicycle may have fallen. Please review this incident.',
+                    'IMPACT_DETECTED' => 'An impact was detected. Please review this incident.',
+                    'POTENTIAL_ACCIDENT' => 'A possible accident was detected. Please review this incident.',
+                    default => str_ireplace('MPU6050', 'motion sensor', $accident->description ?: 'Incident reported.'),
+                };
             @endphp
             <tr data-accident-row="{{ $accident->id }}">
                 <td data-label="Bicycle" class="cell-title">
@@ -286,7 +293,7 @@
                         @endif
                     </a>
                 </td>
-                <td data-label="Type">{{ ucfirst(str_replace('_', ' ', $accident->type)) }}</td>
+                <td data-label="Type">{{ in_array($accident->type, ['accident', 'impact_detected'], true) ? 'Accident' : ucfirst(str_replace('_', ' ', $accident->type)) }}</td>
                 <td data-label="Severity">
                     @switch($accident->severity)
                         @case('minor')
@@ -317,8 +324,8 @@
                         <span class="text-muted">—</span>
                     @endif
                 </td>
-                <td data-label="Description" class="text-truncate" style="max-width: 200px;" title="{{ $accident->description }}">
-                    {{ $accident->description }}
+                <td data-label="Description" class="text-truncate" style="max-width: 200px;" title="{{ $displayDescription }}">
+                    {{ $displayDescription }}
                 </td>
                 <td data-label="Location" class="text-truncate font-monospace" style="max-width: 150px;" title="{{ $hasGps ? $accident->gpsLocation['lat'] . ', ' . $accident->gpsLocation['lng'] : 'No GPS' }}">
                     @if($hasGps)
@@ -377,8 +384,8 @@
         {{-- A. Header --}}
         <div class="admin-modal__head d-flex align-items-center justify-content-between">
             <div>
-                <h3 class="m-0" id="modalIncidentTitle"><i class="bi bi-activity text-danger me-2"></i>Accident Report Details</h3>
-                <small class="text-muted" id="modalIncidentSubtitle">Incident telemetry, rider verification, and response management</small>
+                <h3 class="m-0" id="modalIncidentTitle"><i class="bi bi-activity text-danger me-2"></i>Incident Details</h3>
+                <small class="text-muted" id="modalIncidentSubtitle">Review the incident, rider details, and response status.</small>
             </div>
             <button type="button" class="admin-icon-btn" data-modal-close aria-label="Close"><i class="bi bi-x-lg"></i></button>
         </div>
@@ -414,17 +421,17 @@
                     </div>
                     <div class="acc-summary-divider"></div>
                     <div class="acc-summary-item text-md-end ms-md-auto">
-                        <span class="acc-meta-label">Event timestamp (server time if unsynced)</span>
+                        <span class="acc-meta-label">Event timestamp</span>
                         <span class="fw-semibold text-1" id="modalDetectedTime">—</span>
                     </div>
                 </div>
 
                 {{-- C. Information cards – two-column grid --}}
                 <div class="row g-3 mb-3">
-                    {{-- Left card: Bicycle & Telemetry --}}
+                    {{-- Left card: Bicycle Information --}}
                     <div class="col-md-6">
                         <div class="theft-modal-section h-100 mb-0">
-                            <div class="theft-modal-section__title"><i class="bi bi-bicycle text-success"></i> Bicycle &amp; Telemetry</div>
+                            <div class="theft-modal-section__title"><i class="bi bi-bicycle text-success"></i> Bicycle Information</div>
                             <div class="acc-card-grid">
                                 <div class="acc-field-group">
                                     <span class="acc-field-label">Bicycle Name</span>
@@ -435,32 +442,32 @@
                                     <span class="acc-field-value font-monospace" id="modalBikeSerial">—</span>
                                 </div>
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">Impact reading</span>
+                                    <span class="acc-field-label">Impact Detection</span>
                                     <span class="acc-field-value text-danger fw-bold" id="modalImpactForce">—</span>
                                 </div>
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">Hall Speed at Event</span>
-                                    <span class="acc-field-value" id="modalHallSpeed">Not reported</span>
+                                    <span class="acc-field-label">Bicycle Speed</span>
+                                    <span class="acc-field-value" id="modalHallSpeed">Speed not reported</span>
                                 </div>
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">MPU / Hall sensor status</span>
-                                    <span class="acc-field-value text-muted" id="modalSensorStatus">IoT Telemetry</span>
+                                    <span class="acc-field-label">Sensor Status</span>
+                                    <span class="acc-field-value text-muted" id="modalSensorStatus">Not reported</span>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    {{-- Right card: Rider & Rental Association --}}
+                    {{-- Right card: Rider & Rental Information --}}
                     <div class="col-md-6">
                         <div class="theft-modal-section h-100 mb-0">
-                            <div class="theft-modal-section__title"><i class="bi bi-person-badge text-success"></i> Rider &amp; Rental Association</div>
+                            <div class="theft-modal-section__title"><i class="bi bi-person-badge text-success"></i> Rider &amp; Rental Information</div>
                             <div class="acc-card-grid">
                                 <div class="acc-field-group acc-field-group--full">
-                                    <span class="acc-field-label">Actual Registered Rider</span>
+                                    <span class="acc-field-label">Registered Rider</span>
                                     <span class="acc-field-value text-primary fw-semibold" id="modalRiderName">—</span>
                                 </div>
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">Associated Rental ID</span>
+                                    <span class="acc-field-label">Rental ID</span>
                                     <span class="acc-field-value" id="modalRentalId">—</span>
                                 </div>
                                 <div class="acc-field-group">
@@ -468,8 +475,8 @@
                                     <span class="acc-field-value" id="modalRentalStatus">Active</span>
                                 </div>
                                 <div class="acc-field-group acc-field-group--full">
-                                    <span class="acc-field-label">Account Association</span>
-                                    <span class="acc-field-value text-muted" id="modalAccountType">Registered Account</span>
+                                    <span class="acc-field-label">Incident Association</span>
+                                    <span class="acc-field-value text-muted" id="modalAccountType">Not reported</span>
                                 </div>
                             </div>
                         </div>
@@ -477,53 +484,53 @@
                 </div>
 
                 <div class="theft-modal-section mb-3">
-                    <div class="theft-modal-section__title"><i class="bi bi-activity text-success"></i> Sensor context at event</div>
+                    <div class="theft-modal-section__title"><i class="bi bi-activity text-success"></i> Sensor Information at the Time</div>
                     <div class="acc-card-grid">
                         <div class="acc-field-group">
-                            <span class="acc-field-label">Classification / trigger / reason</span>
-                            <span class="acc-field-value" id="modalDetectionReason">Not reported</span>
+                            <span class="acc-field-label">How the Alert Was Triggered</span>
+                            <span class="acc-field-value" id="modalDetectionReason">Alert details unavailable</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">Hall movement / configuration</span>
+                            <span class="acc-field-label">Bicycle Movement</span>
                             <span class="acc-field-value" id="modalHallStatus">Not reported</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">Hall speed before event</span>
-                            <span class="acc-field-value" id="modalHallSpeedBefore">Not reported</span>
+                            <span class="acc-field-label">Speed Before the Incident</span>
+                            <span class="acc-field-value" id="modalHallSpeedBefore">Speed not reported</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">GPS fix status / speed / age</span>
-                            <span class="acc-field-value" id="modalGpsSpeed">Not reported</span>
+                            <span class="acc-field-label">GPS Information</span>
+                            <span class="acc-field-value" id="modalGpsSpeed">GPS location unavailable</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">GPS location timestamp</span>
-                            <span class="acc-field-value" id="modalGpsTimestamp">Not reported</span>
+                            <span class="acc-field-label">Location Recorded At</span>
+                            <span class="acc-field-value" id="modalGpsTimestamp">No location recorded</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">Wheel circumference / pulse count</span>
-                            <span class="acc-field-value" id="modalHallConfiguration">Not reported</span>
+                            <span class="acc-field-label">Wheel Sensor Information</span>
+                            <span class="acc-field-value" id="modalHallConfiguration">Wheel movement not reported</span>
                         </div>
                         <div class="acc-field-group">
-                            <span class="acc-field-label">Rotation / tilt</span>
-                            <span class="acc-field-value" id="modalRotationTilt">Not reported</span>
+                            <span class="acc-field-label">Movement and Tilt</span>
+                            <span class="acc-field-value" id="modalRotationTilt">Movement and tilt unavailable</span>
                         </div>
                         <div class="acc-field-group acc-field-group--full">
-                            <span class="acc-field-label">Recent pre-impact sensor samples</span>
-                            <span class="acc-field-value fw-normal" id="modalPreImpactSamples">No sample history recorded.</span>
+                            <span class="acc-field-label">Sensor Readings Before the Incident</span>
+                            <span class="acc-field-value fw-normal" id="modalPreImpactSamples" style="white-space: pre-line;">No sample history recorded.</span>
                         </div>
                     </div>
                 </div>
 
                 {{-- D. Location & Telemetry – two-column grid --}}
                 <div class="row g-3 mb-3">
-                    {{-- Left card: Location & Recorded GPS --}}
+                    {{-- Left card: Location Information --}}
                     <div class="col-md-6">
                         <div class="theft-modal-section h-100 mb-0">
-                            <div class="theft-modal-section__title"><i class="bi bi-geo-alt text-success"></i> Location &amp; Recorded GPS</div>
+                            <div class="theft-modal-section__title"><i class="bi bi-geo-alt text-success"></i> Location Information</div>
                             <div class="d-flex flex-column justify-content-between" style="min-height: 80px;">
                                 <div class="acc-field-group mb-2">
-                                    <span class="acc-field-label">Coordinates (Latitude, Longitude)</span>
-                                    <span class="acc-field-value font-monospace" id="modalGpsCoords">—</span>
+                                    <span class="acc-field-label">Recorded Location</span>
+                                    <span class="acc-field-value font-monospace" id="modalGpsCoords">Location unavailable</span>
                                 </div>
                                 <div>
                                     <a href="#" id="modalBtnMap" class="btn-admin btn-admin--soft btn-admin--sm text-info" target="_blank" rel="noopener">
@@ -534,22 +541,22 @@
                         </div>
                     </div>
 
-                    {{-- Right card: Telemetry Status --}}
+                    {{-- Right card: Sensor Status --}}
                     <div class="col-md-6">
                         <div class="theft-modal-section h-100 mb-0">
-                            <div class="theft-modal-section__title"><i class="bi bi-broadcast text-success"></i> Telemetry Status</div>
+                            <div class="theft-modal-section__title"><i class="bi bi-broadcast text-success"></i> Sensor Status</div>
                             <div class="acc-card-grid">
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">GPS Recording</span>
-                                    <span class="acc-field-value text-success" id="modalLocationStatus">Logged &amp; Fixed</span>
+                                    <span class="acc-field-label">GPS Status</span>
+                                    <span class="acc-field-value text-success" id="modalLocationStatus">Location unavailable</span>
                                 </div>
                                 <div class="acc-field-group">
-                                    <span class="acc-field-label">Impact Sensor</span>
-                                    <span class="acc-field-value text-1" id="modalTelemetryImpact">Tri-Axis Accelerometer</span>
+                                    <span class="acc-field-label">Motion Sensor</span>
+                                    <span class="acc-field-value text-1" id="modalTelemetryImpact">Motion sensor unavailable</span>
                                 </div>
                                 <div class="acc-field-group acc-field-group--full">
-                                    <span class="acc-field-label">Telemetry Ingest</span>
-                                    <span class="acc-field-value text-muted" id="modalTelemetryIngest">Device Incident Record</span>
+                                    <span class="acc-field-label">Report Source</span>
+                                    <span class="acc-field-value text-muted" id="modalTelemetryIngest">Not reported</span>
                                 </div>
                             </div>
                         </div>
@@ -571,7 +578,7 @@
                             </div>
                             <div>
                                 <div class="d-flex align-items-center gap-2">
-                                    <strong class="text-1" id="modalAckHeadline" style="font-size: 13.5px;">Accident Report Acknowledged</strong>
+                                    <strong class="text-1" id="modalAckHeadline" style="font-size: 13.5px;">Incident acknowledged</strong>
                                     <span id="modalAckBadge" class="theft-badge theft-badge--success">Acknowledged</span>
                                 </div>
                                 <div class="small text-muted mt-1" id="modalAckSubline" data-ack-meta>—</div>
@@ -579,7 +586,7 @@
                         </div>
                         <div id="modalAckActionWrap">
                             <button type="button" class="btn-admin btn-admin--primary" id="modalBtnAcknowledge" aria-label="Acknowledge">
-                                <i class="bi bi-check-circle me-1"></i>Acknowledge Accident
+                                <i class="bi bi-check-circle me-1"></i>Acknowledge Incident
                             </button>
                         </div>
                     </div>
@@ -627,6 +634,219 @@
         return cell;
     }
 
+    function incidentClassification(incident) {
+        return String(incident.classification
+            || (incident.sensorContext && incident.sensorContext.classification)
+            || '').toUpperCase();
+    }
+
+    function humanizeClassification(classification) {
+        return ({
+            POTENTIAL_FALL: 'Possible Bicycle Fall',
+            IMPACT_DETECTED: 'Impact Detected',
+            POTENTIAL_ACCIDENT: 'Possible Accident'
+        })[String(classification || '').toUpperCase()] || '';
+    }
+
+    function humanizeIncidentDescription(incident) {
+        var classification = incidentClassification(incident);
+        if (classification === 'POTENTIAL_FALL') {
+            return 'The bicycle may have fallen. Please review this incident.';
+        }
+        if (classification === 'IMPACT_DETECTED') {
+            return 'An impact was detected. Please review this incident.';
+        }
+        if (classification === 'POTENTIAL_ACCIDENT') {
+            return 'A possible accident was detected. Please review this incident.';
+        }
+        return String(incident.description || 'Incident reported.')
+            .replace(/MPU6050/gi, 'motion sensor')
+            .replace(/POTENTIAL_FALL/g, 'possible bicycle fall')
+            .replace(/POTENTIAL_ACCIDENT/g, 'possible accident')
+            .replace(/IMPACT_DETECTED/g, 'impact detected');
+    }
+
+    function formatIncidentSpeed(speed) {
+        if (speed === null || speed === undefined || !Number.isFinite(Number(speed))) {
+            return 'Speed not reported';
+        }
+        var numericSpeed = Number(speed);
+        return numericSpeed === 0
+            ? '0 km/h (stationary)'
+            : numericSpeed.toFixed(1) + ' km/h';
+    }
+
+    function humanizeMovement(movementStatus, sensorStatus) {
+        var movement = String(movementStatus || '').toLowerCase().replace(/[\s-]+/g, '_');
+        var sensor = String(sensorStatus || '').toLowerCase();
+        if (movement === 'stationary' || movement === 'stopped' || sensor === 'stopped') {
+            return 'Stationary · Bicycle was not moving when recorded';
+        }
+        if (movement === 'moving' || sensor === 'active') {
+            return 'Moving · Bicycle was in motion when recorded';
+        }
+        if (movement === 'waiting' || sensor === 'waiting') {
+            return 'Movement could not be determined; waiting for a wheel pulse';
+        }
+        return 'Bicycle movement could not be determined';
+    }
+
+    function humanizeDetection(incident) {
+        var classification = incidentClassification(incident);
+        var context = incident.sensorContext || {};
+        var trigger = String(
+            incident.detectionTrigger || context.detectionTrigger
+            || incident.detectionReason || context.detectionReason || ''
+        ).toLowerCase();
+        var parts = [];
+        var label = humanizeClassification(classification);
+        if (label) parts.push(label === 'Possible Bicycle Fall' ? 'Possible fall detected' : label);
+
+        if (trigger === 'sustained_tilt' || context.sustainedFallTilt === true) {
+            parts.push('Bicycle remained tilted for over 1 second');
+        } else if (trigger === 'impact_threshold' || trigger === 'impact' || trigger === 'hard_impact') {
+            parts.push('Impact triggered the alert');
+        } else if (trigger === 'rotation_and_tilt' || trigger === 'impact_and_rotation') {
+            parts.push('Movement and tilt indicated a possible incident');
+        } else if (trigger === 'impact_and_tilt') {
+            parts.push('Impact and tilt indicated a possible incident');
+        } else if (trigger === 'impact_rotation_and_tilt') {
+            parts.push('Impact, movement, and tilt indicated a possible incident');
+        } else if (trigger === 'sustained_tilt_with_impact') {
+            parts.push('Sustained tilt and impact were recorded');
+        } else if (trigger === 'sustained_tilt_with_rotation') {
+            parts.push('Sustained tilt and movement were recorded');
+        } else if (trigger === 'sustained_tilt_with_impact_and_rotation') {
+            parts.push('Sustained tilt, impact, and movement were recorded');
+        }
+
+        parts.push(incident.impactDetected ? 'Impact recorded' : 'No impact recorded');
+        return parts.join(' · ');
+    }
+
+    function incidentGpsStatus(incident) {
+        var context = incident.sensorContext || {};
+        var gps = context.gps || {};
+        return String(incident.gpsFixStatus || gps.fixStatus || 'unavailable').toLowerCase();
+    }
+
+    function incidentHasGpsLocation(incident) {
+        var context = incident.sensorContext || {};
+        var gps = context.gps || {};
+        return (incident.lat !== null && incident.lat !== undefined
+                && incident.lng !== null && incident.lng !== undefined
+                && Number.isFinite(Number(incident.lat)) && Number.isFinite(Number(incident.lng)))
+            || (gps.available === true
+                && gps.lat !== null && gps.lat !== undefined
+                && gps.lng !== null && gps.lng !== undefined
+                && Number.isFinite(Number(gps.lat)) && Number.isFinite(Number(gps.lng)));
+    }
+
+    function humanizeSensorStatus(incident, hall) {
+        var mpuStatus = String(incident.mpuStatus || 'unavailable').toLowerCase();
+        var hallStatus = String(incident.sensorStatus || hall.status || 'unavailable').toLowerCase();
+        var hallFresh = incident.hallTelemetryFresh === true || hall.telemetryFresh === true;
+        var movement = String(incident.movementStatus || hall.movementStatus || '').toLowerCase();
+        var parts = [];
+
+        if (mpuStatus === 'available' && hallFresh && hallStatus !== 'unavailable' && hallStatus !== 'unconfigured') {
+            parts.push('Sensors available');
+        } else if (mpuStatus === 'available') {
+            parts.push('Motion sensor available');
+        } else if (mpuStatus === 'reported') {
+            parts.push('Motion sensor data reported');
+        } else {
+            parts.push('Motion sensor unavailable');
+        }
+
+        if (movement === 'stationary' || movement === 'stopped' || hallStatus === 'stopped') {
+            parts.push(hallFresh ? 'Bicycle stopped' : 'Last recorded: bicycle stopped');
+        } else if (movement === 'moving' || hallStatus === 'active') {
+            parts.push(hallFresh ? 'Bicycle moving' : 'Last recorded: bicycle moving');
+        } else if (hallStatus === 'waiting') {
+            parts.push('Waiting for a wheel pulse');
+        } else if (hallStatus === 'unconfigured') {
+            parts.push('Wheel sensor not configured');
+        } else if (!hallFresh) {
+            parts.push('Bicycle speed status unavailable');
+        }
+        return parts.join(' · ');
+    }
+
+    function formatIncidentTimestamp(timestamp, fallback) {
+        var date = timestamp ? new Date(timestamp) : null;
+        return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : (fallback || 'Not recorded');
+    }
+
+    function humanizeIncidentSummary(incident) {
+        var classification = incidentClassification(incident);
+        var context = incident.sensorContext || {};
+        var hall = context.hall || {};
+        var trigger = String(incident.detectionTrigger || context.detectionTrigger || '').toLowerCase();
+        var parts = [];
+
+        if (trigger === 'sustained_tilt' || context.sustainedFallTilt === true) {
+            parts.push('The bicycle tilted significantly and remained tilted for over a second, triggering a possible fall alert.');
+        } else if (classification === 'POTENTIAL_FALL') {
+            parts.push('The bicycle may have fallen, triggering a possible fall alert.');
+        } else if (incident.impactDetected) {
+            parts.push('An impact triggered this incident alert.');
+        } else if (classification === 'POTENTIAL_ACCIDENT') {
+            parts.push('Possible accident indicators triggered this incident alert.');
+        } else {
+            parts.push('An incident was reported by the bicycle device.');
+        }
+
+        parts.push(incident.impactDetected ? 'An impact was recorded.' : 'No impact was recorded.');
+
+        var movement = String(incident.movementStatus || hall.movementStatus || '').toLowerCase();
+        var speed = incident.speedKmh;
+        if (movement === 'stationary' || movement === 'stopped' || hall.status === 'stopped') {
+            parts.push('The bicycle was stationary when the alert occurred.');
+        } else if (movement === 'moving' || hall.status === 'active') {
+            parts.push(speed !== null && speed !== undefined
+                && Number.isFinite(Number(speed)) && Number(speed) === 0
+                ? 'The movement status was moving, but the recorded speed was 0 km/h.'
+                : 'The bicycle was moving' + (
+                    speed !== null && speed !== undefined && Number.isFinite(Number(speed))
+                        ? ' at ' + formatIncidentSpeed(speed)
+                        : ''
+                ) + ' when the alert occurred.');
+        } else if (speed !== null && speed !== undefined && Number.isFinite(Number(speed))) {
+            parts.push('Recorded bicycle speed: ' + formatIncidentSpeed(speed) + '.');
+        }
+
+        var gpsStatus = incidentGpsStatus(incident);
+        if (gpsStatus === 'fresh' && incidentHasGpsLocation(incident)) {
+            parts.push('A GPS location was recorded.');
+        } else if (gpsStatus === 'stale') {
+            parts.push('Only a stale GPS location was available.');
+        } else {
+            parts.push('The location could not be recorded.');
+        }
+
+        if (!incident.rentalId && incident.riderName === 'No Active Rental') {
+            parts.push('No active rental was associated with this incident.');
+        }
+        if (incident.acknowledged) {
+            parts.push('This incident has been acknowledged by an administrator.');
+        } else if (String(incident.status || 'open').toLowerCase() === 'open') {
+            parts.push('This incident is awaiting administrator review.');
+        }
+        return parts.join(' ');
+    }
+
+    function formatRelativeIncidentAge(ageMs) {
+        var seconds = Math.max(0, Math.round(Number(ageMs) / 1000));
+        if (seconds === 0) return 'At the time of incident';
+        var minutes = Math.floor(seconds / 60);
+        var remainingSeconds = seconds % 60;
+        var duration = minutes
+            ? minutes + ' min' + (remainingSeconds ? ' ' + remainingSeconds + ' sec' : '')
+            : seconds + ' sec';
+        return duration + ' before incident';
+    }
+
     function renderAccidentRow(incident) {
         var row = document.createElement('tr');
         row.setAttribute('data-accident-row', incident.id);
@@ -653,11 +873,17 @@
         bicycleCell.appendChild(bicycleLink);
         row.appendChild(bicycleCell);
 
-        var typeCell = appendTextCell(row, 'Type', incident.typeLabel);
-        var classification = document.createElement('small');
-        classification.className = 'text-muted d-block';
-        classification.textContent = incident.classification || '';
-        typeCell.appendChild(classification);
+        var primaryType = ['accident', 'impact_detected'].indexOf(String(incident.type || '').toLowerCase()) >= 0
+            ? 'Accident'
+            : (incident.typeLabel || incident.type || 'Incident');
+        var typeCell = appendTextCell(row, 'Type', primaryType);
+        var classificationLabel = humanizeClassification(incidentClassification(incident));
+        if (classificationLabel) {
+            var classification = document.createElement('small');
+            classification.className = 'text-muted d-block';
+            classification.textContent = classificationLabel;
+            typeCell.appendChild(classification);
+        }
 
         var severityCell = document.createElement('td');
         severityCell.setAttribute('data-label', 'Severity');
@@ -698,9 +924,10 @@
         }
         row.appendChild(rentalCell);
 
-        var descriptionCell = appendTextCell(row, 'Description', incident.description, 'text-truncate');
+        var description = humanizeIncidentDescription(incident);
+        var descriptionCell = appendTextCell(row, 'Description', description, 'text-truncate');
         descriptionCell.style.maxWidth = '200px';
-        descriptionCell.title = incident.description || '';
+        descriptionCell.title = description;
 
         var location = incident.hasGps
             ? incident.lat + ', ' + incident.lng
@@ -866,7 +1093,7 @@
             if (banner) banner.className = 'theft-modal-ack-card p-3 rounded';
             if (icon) icon.innerHTML = '<i class="bi bi-check-circle-fill text-success" style="font-size: 1.6rem;"></i>';
             if (headline) {
-                headline.textContent = 'Accident Report Acknowledged';
+                headline.textContent = 'Incident acknowledged';
                 headline.className = 'text-1 fw-bold';
             }
             if (subline) {
@@ -894,7 +1121,7 @@
             if (btnAck) {
                 btnAck.style.display = 'inline-flex';
                 btnAck.disabled = false;
-                btnAck.innerHTML = '<i class="bi bi-check-circle me-1"></i>Acknowledge Accident';
+                btnAck.innerHTML = '<i class="bi bi-check-circle me-1"></i>Acknowledge Incident';
             }
         }
     }
@@ -906,7 +1133,11 @@
         if (elId) elId.textContent = '#' + acc.id;
 
         var elType = document.getElementById('modalTypeBadge');
-        if (elType) elType.textContent = acc.typeLabel || acc.type || 'Accident';
+        if (elType) {
+            elType.textContent = ['accident', 'impact_detected'].indexOf(String(acc.type || '').toLowerCase()) >= 0
+                ? 'Accident'
+                : (acc.typeLabel || acc.type || 'Incident');
+        }
 
         var elSev = document.getElementById('modalSeverityBadge');
         if (elSev) elSev.innerHTML = formatSeverityBadge(acc.severity);
@@ -933,74 +1164,61 @@
         var elImpact = document.getElementById('modalImpactForce');
         if (elImpact) {
             elImpact.textContent = acc.impactDetected
-                ? (acc.impactForce || 'Detected; magnitude unavailable')
-                : 'No impact detected';
+                ? (acc.impactForce ? 'Impact recorded · ' + acc.impactForce : 'Impact recorded; magnitude unavailable')
+                : 'No impact recorded';
         }
 
         var elHallSpeed = document.getElementById('modalHallSpeed');
-        if (elHallSpeed) {
-            elHallSpeed.textContent = acc.speedKmh !== null
-                && acc.speedKmh !== undefined
-                && Number.isFinite(Number(acc.speedKmh))
-                ? Number(acc.speedKmh).toFixed(1) + ' km/h'
-                : 'Not reported';
-        }
-
-        var elSensor = document.getElementById('modalSensorStatus');
-        if (elSensor) {
-            elSensor.textContent = (acc.mpuStatus || 'MPU unavailable')
-                + ' · Hall ' + (acc.sensorStatus || 'unavailable')
-                + (acc.mpuSampleAgeMs !== null && acc.mpuSampleAgeMs !== undefined
-                    ? ' · MPU sample ' + acc.mpuSampleAgeMs + ' ms old'
-                    : '');
-        }
+        if (elHallSpeed) elHallSpeed.textContent = formatIncidentSpeed(acc.speedKmh);
 
         var sensorContext = acc.sensorContext || {};
         var hall = sensorContext.hall || {};
         var gps = sensorContext.gps || {};
-        var detection = [
-            acc.classification,
-            acc.detectionSource,
-            acc.detectionTrigger,
-            acc.detectionReason,
-            acc.impactDetected ? 'impact detected' : 'no impact detected'
-        ].filter(Boolean).join(' · ');
+        var elSensor = document.getElementById('modalSensorStatus');
+        if (elSensor) elSensor.textContent = humanizeSensorStatus(acc, hall);
+
         var elDetection = document.getElementById('modalDetectionReason');
-        if (elDetection) elDetection.textContent = detection || 'Not reported';
+        if (elDetection) elDetection.textContent = humanizeDetection(acc) || 'Alert details unavailable';
 
         var elHallStatus = document.getElementById('modalHallStatus');
         if (elHallStatus) {
-            elHallStatus.textContent = [
-                acc.movementStatus || hall.movementStatus || 'Unknown',
-                acc.sensorStatus || hall.status || 'Unavailable',
-                acc.hallTelemetryFresh === true || hall.telemetryFresh === true
-                    ? 'current snapshot'
-                    : 'freshness unavailable'
-            ].join(' · ');
+            elHallStatus.textContent = humanizeMovement(
+                acc.movementStatus || hall.movementStatus,
+                acc.sensorStatus || hall.status
+            );
         }
 
         var hallBefore = acc.hallSpeedBeforeKmh !== null && acc.hallSpeedBeforeKmh !== undefined
-            ? Number(acc.hallSpeedBeforeKmh).toFixed(1) + ' km/h'
-            : 'Not reported';
+            ? formatIncidentSpeed(acc.hallSpeedBeforeKmh)
+            : 'Speed not reported';
         var elHallBefore = document.getElementById('modalHallSpeedBefore');
         if (elHallBefore) elHallBefore.textContent = hallBefore;
 
-        var gpsSpeed = acc.gpsSpeedKmh !== null && acc.gpsSpeedKmh !== undefined
-            && Number.isFinite(Number(acc.gpsSpeedKmh))
-            ? Number(acc.gpsSpeedKmh).toFixed(1) + ' km/h'
-            : 'Unavailable';
-        var gpsAge = acc.gpsFixAgeMs !== null && acc.gpsFixAgeMs !== undefined
-            && Number.isFinite(Number(acc.gpsFixAgeMs))
-            ? (Number(acc.gpsFixAgeMs) / 1000).toFixed(1) + 's old'
-            : 'age unknown';
-        var elGpsSpeed = document.getElementById('modalGpsSpeed');
-        if (elGpsSpeed) {
-            elGpsSpeed.textContent = (acc.gpsFixStatus || gps.fixStatus || 'unavailable')
-                + ' · ' + gpsSpeed + ' · ' + gpsAge;
+        var gpsStatus = incidentGpsStatus(acc);
+        var gpsLocationAvailable = gpsStatus === 'fresh' && incidentHasGpsLocation(acc);
+        var gpsParts = [];
+        if (gpsLocationAvailable) {
+            gpsParts.push('GPS location available');
+        } else if (gpsStatus === 'stale') {
+            gpsParts.push('Last GPS location is stale');
+        } else {
+            gpsParts.push('GPS location unavailable');
         }
+        if (acc.gpsSpeedKmh !== null && acc.gpsSpeedKmh !== undefined
+            && Number.isFinite(Number(acc.gpsSpeedKmh))) {
+            gpsParts.push('GPS speed: ' + formatIncidentSpeed(acc.gpsSpeedKmh));
+        }
+        if (acc.gpsFixAgeMs !== null && acc.gpsFixAgeMs !== undefined
+            && Number.isFinite(Number(acc.gpsFixAgeMs))) {
+            gpsParts.push('Fix age: ' + formatRelativeIncidentAge(acc.gpsFixAgeMs));
+        }
+        var elGpsSpeed = document.getElementById('modalGpsSpeed');
+        if (elGpsSpeed) elGpsSpeed.textContent = gpsParts.join(' · ');
         var elGpsTimestamp = document.getElementById('modalGpsTimestamp');
         if (elGpsTimestamp) {
-            elGpsTimestamp.textContent = acc.gpsLocationTimestamp || 'Not reported';
+            elGpsTimestamp.textContent = acc.gpsLocationTimestamp
+                ? formatIncidentTimestamp(acc.gpsLocationTimestamp)
+                : 'No location recorded';
         }
 
         var circumference = acc.wheelCircumferenceM || hall.wheelCircumferenceM;
@@ -1012,28 +1230,31 @@
             : hall.lastPulseAgeMs;
         var elHallConfiguration = document.getElementById('modalHallConfiguration');
         if (elHallConfiguration) {
-            elHallConfiguration.textContent = [
-                Number.isFinite(Number(circumference)) && Number(circumference) > 0
-                    ? Number(circumference).toFixed(3) + ' m'
-                    : 'Circumference unavailable',
-                pulseCount !== null && pulseCount !== undefined
-                    ? Number(pulseCount).toLocaleString() + ' pulses'
-                    : 'Pulse count unavailable',
-                pulseAge !== null && pulseAge !== undefined
-                    ? (Number(pulseAge) / 1000).toFixed(1) + 's since pulse'
-                    : null,
-                acc.hallLastPulseAt
-                    ? 'Last pulse ' + new Date(acc.hallLastPulseAt).toLocaleString()
-                    : null
-            ].filter(Boolean).join(' · ');
+            var wheelParts = [];
+            if (Number.isFinite(Number(circumference)) && Number(circumference) > 0) {
+                wheelParts.push('Wheel size: ' + Number(circumference).toFixed(3) + ' m');
+            }
+            if (pulseCount !== null && pulseCount !== undefined && Number(pulseCount) === 0) {
+                wheelParts.push('No wheel movement recorded');
+            } else if (pulseCount !== null && pulseCount !== undefined) {
+                wheelParts.push(Number(pulseCount).toLocaleString() + ' wheel pulses recorded');
+            } else {
+                wheelParts.push('Wheel movement not reported');
+            }
+            if (pulseAge !== null && pulseAge !== undefined && Number.isFinite(Number(pulseAge))) {
+                wheelParts.push('Last pulse ' + formatRelativeIncidentAge(pulseAge));
+            } else if (acc.hallLastPulseAt) {
+                wheelParts.push('Last pulse recorded ' + formatIncidentTimestamp(acc.hallLastPulseAt, 'Pulse time unavailable'));
+            }
+            elHallConfiguration.textContent = wheelParts.join(' · ');
         }
 
         var rotation = acc.rotationDps !== null && acc.rotationDps !== undefined
-            ? Number(acc.rotationDps).toFixed(1) + ' dps'
-            : 'Rotation unavailable';
+            ? 'Rotation rate: ' + Number(acc.rotationDps).toFixed(1) + '°/s'
+            : 'Rotation rate unavailable';
         var tilt = acc.tiltDegrees !== null && acc.tiltDegrees !== undefined
-            ? Number(acc.tiltDegrees).toFixed(1) + '°'
-            : 'Tilt unavailable';
+            ? 'Bicycle tilt: ' + Number(acc.tiltDegrees).toFixed(0) + '°'
+            : 'Bicycle tilt unavailable';
         var elRotationTilt = document.getElementById('modalRotationTilt');
         if (elRotationTilt) elRotationTilt.textContent = rotation + ' · ' + tilt;
 
@@ -1043,37 +1264,72 @@
             elSamples.textContent = samples.length
                 ? samples.map(function (sample) {
                     var parts = [];
-                    if (sample.ageMs !== undefined) parts.push('-' + sample.ageMs + ' ms');
-                    parts.push('Hall ' + (sample.hallSpeedKmh !== null && sample.hallSpeedKmh !== undefined
-                        ? Number(sample.hallSpeedKmh).toFixed(1) + ' km/h'
-                        : (sample.hallStatus || 'unavailable')));
-                    parts.push('GPS ' + (sample.gpsSpeedKmh !== null && sample.gpsSpeedKmh !== undefined
-                        ? Number(sample.gpsSpeedKmh).toFixed(1) + ' km/h'
-                        : 'unavailable'));
-                    parts.push('MPU ' + (sample.magnitudeG !== undefined
-                        ? Number(sample.magnitudeG).toFixed(2) + ' g'
-                        : 'unavailable'));
+                    if (sample.ageMs !== undefined && Number.isFinite(Number(sample.ageMs))) {
+                        parts.push(formatRelativeIncidentAge(sample.ageMs));
+                    }
+                    if (sample.hallSpeedKmh !== null && sample.hallSpeedKmh !== undefined
+                        && Number.isFinite(Number(sample.hallSpeedKmh))) {
+                        parts.push('Bicycle speed: ' + formatIncidentSpeed(sample.hallSpeedKmh));
+                    } else if (String(sample.hallStatus || '').toLowerCase() === 'stopped') {
+                        parts.push('Bicycle stopped');
+                    } else if (String(sample.hallStatus || '').toLowerCase() === 'active') {
+                        parts.push('Bicycle moving; speed unavailable');
+                    } else if (String(sample.hallStatus || '').toLowerCase() === 'waiting') {
+                        parts.push('Waiting for a wheel pulse');
+                    } else if (String(sample.hallStatus || '').toLowerCase() === 'unconfigured') {
+                        parts.push('Wheel sensor not configured');
+                    } else {
+                        parts.push('Bicycle speed unavailable');
+                    }
+                    if (sample.gpsFresh === true) {
+                        parts.push(sample.gpsSpeedKmh !== null && sample.gpsSpeedKmh !== undefined
+                            && Number.isFinite(Number(sample.gpsSpeedKmh))
+                            ? 'GPS speed: ' + formatIncidentSpeed(sample.gpsSpeedKmh)
+                            : 'GPS location recorded');
+                    } else {
+                        parts.push('GPS location unavailable');
+                    }
+                    parts.push(sample.magnitudeG !== undefined && Number.isFinite(Number(sample.magnitudeG))
+                        ? 'Motion sensor: ' + Number(sample.magnitudeG).toFixed(2) + ' g'
+                        : 'Motion sensor reading unavailable');
                     return parts.join(' · ');
-                }).join(' | ')
+                }).join('\n')
                 : 'No sample history recorded.';
+            elSamples.style.whiteSpace = 'pre-line';
         }
 
         // C. Rider & Rental Information
         var elRider = document.getElementById('modalRiderName');
-        if (elRider) elRider.textContent = acc.riderName || 'No Active Rental';
+        var noRental = !acc.rentalId && (!acc.riderName || acc.riderName === 'No Active Rental');
+        var noRentalText = 'No active rental at the time of this incident';
+        if (elRider) elRider.textContent = noRental ? noRentalText : (acc.riderName || 'Rider not reported');
 
         var elRental = document.getElementById('modalRentalId');
-        if (elRental) elRental.textContent = acc.rentalId || 'No Active Rental';
+        if (elRental) elRental.textContent = acc.rentalId || noRentalText;
 
         var elRentalStatus = document.getElementById('modalRentalStatus');
-        if (elRentalStatus) elRentalStatus.textContent = acc.rentalStatus || 'No Active Rental';
+        if (elRentalStatus) elRentalStatus.textContent = acc.rentalId
+            ? (acc.rentalStatus || 'Status not reported')
+            : noRentalText;
 
         var elAccountType = document.getElementById('modalAccountType');
-        if (elAccountType) elAccountType.textContent = acc.accountType || 'Registered Account';
+        if (elAccountType) elAccountType.textContent = noRental
+            ? noRentalText
+            : (acc.accountType === 'Registered Account' ? 'Registered rider associated' : 'No rider associated with this incident');
 
         // D. Location & Recorded GPS
         var elCoords = document.getElementById('modalGpsCoords');
-        if (elCoords) elCoords.textContent = acc.locationText || 'No GPS Coordinates';
+        if (elCoords) {
+            var gpsLat = acc.lat !== null && acc.lat !== undefined ? acc.lat : gps.lat;
+            var gpsLng = acc.lng !== null && acc.lng !== undefined ? acc.lng : gps.lng;
+            if (gpsLocationAvailable) {
+                elCoords.textContent = gpsLat + ', ' + gpsLng;
+            } else if (gpsStatus === 'stale' && gps.lastKnownLat !== undefined && gps.lastKnownLng !== undefined) {
+                elCoords.textContent = 'Last known location (stale): ' + gps.lastKnownLat + ', ' + gps.lastKnownLng;
+            } else {
+                elCoords.textContent = 'Location unavailable';
+            }
+        }
 
         var btnMap = document.getElementById('modalBtnMap');
         if (btnMap) {
@@ -1082,7 +1338,28 @@
 
         // E. Incident Description
         var elDesc = document.getElementById('modalDescription');
-        if (elDesc) elDesc.textContent = acc.description || 'No description provided.';
+        if (elDesc) elDesc.textContent = humanizeIncidentSummary(acc);
+
+        var gpsStatusLabel = document.getElementById('modalLocationStatus');
+        if (gpsStatusLabel) {
+            gpsStatusLabel.textContent = gpsLocationAvailable
+                ? 'Location recorded'
+                : (gpsStatus === 'stale' ? 'Last GPS location is stale' : 'Location unavailable');
+        }
+        var motionStatusLabel = document.getElementById('modalTelemetryImpact');
+        if (motionStatusLabel) {
+            motionStatusLabel.textContent = acc.mpuStatus === 'available'
+                ? 'Motion sensor (accelerometer) available'
+                : (acc.mpuStatus === 'reported'
+                    ? 'Motion sensor data recorded'
+                    : 'Motion sensor unavailable');
+        }
+        var reportSource = document.getElementById('modalTelemetryIngest');
+        if (reportSource) {
+            reportSource.textContent = acc.deviceEventId
+                ? 'Recorded by bicycle device'
+                : 'Incident report received';
+        }
 
         // F. Acknowledgment Section
         updateAckState(acc);
@@ -1225,16 +1502,16 @@
 
                     // Trigger toast notification
                     if (window.PedalyaToast && typeof window.PedalyaToast.success === 'function') {
-                        window.PedalyaToast.success(data.message || 'Accident report acknowledged.');
+                        window.PedalyaToast.success('Incident acknowledged.');
                     }
                 }
             })
             .catch(function (err) {
                 isAcknowledging = false;
                 btnAck.disabled = false;
-                btnAck.innerHTML = '<i class="bi bi-check-circle me-1"></i>Acknowledge Accident';
+                btnAck.innerHTML = '<i class="bi bi-check-circle me-1"></i>Acknowledge Incident';
                 if (window.PedalyaToast && typeof window.PedalyaToast.error === 'function') {
-                    window.PedalyaToast.error('Failed to acknowledge accident report. Please try again.');
+                    window.PedalyaToast.error('Failed to acknowledge incident. Please try again.');
                 }
             });
         });

@@ -364,57 +364,108 @@
             <thead>
                 <tr>
                     <th>Bicycle</th>
-                    <th>Classification / trigger</th>
-                    <th>Tilt / rotation</th>
-                    <th>Impact</th>
-                    <th>Hall speed (before / current)</th>
+                    <th>Incident</th>
+                    <th>Bicycle tilt / rotation rate</th>
+                    <th>Impact detection</th>
+                    <th>Bicycle speed (before / current)</th>
                     <th>Sensor status</th>
-                    <th>GPS status / location</th>
-                    <th>Status / event time</th>
+                    <th>Location information</th>
+                    <th>Incident status / time</th>
                 </tr>
             </thead>
             <tbody id="recentIncidentFeed">
                 @forelse($recentIncidents as $incident)
+                    @php
+                        $classification = strtoupper((string) $incident['classification']);
+                        $classificationLabel = match ($classification) {
+                            'POTENTIAL_FALL' => 'Possible Bicycle Fall',
+                            'IMPACT_DETECTED' => 'Impact Detected',
+                            'POTENTIAL_ACCIDENT' => 'Possible Accident',
+                            default => 'Incident reported',
+                        };
+                        $triggerLabel = match ($incident['detection_trigger'] ?? $incident['detection_reason'] ?? '') {
+                            'sustained_tilt' => 'Bicycle remained tilted for over 1 second',
+                            'impact_threshold' => 'Impact triggered the alert',
+                            'rotation_and_tilt' => 'Movement and tilt indicated a possible incident',
+                            'hard_impact' => 'A strong impact triggered the alert',
+                            'impact_and_rotation' => 'Impact and movement triggered the alert',
+                            'impact_and_tilt' => 'Impact and tilt triggered the alert',
+                            'impact_rotation_and_tilt' => 'Impact, movement, and tilt triggered the alert',
+                            'sustained_tilt_with_impact' => 'Sustained tilt and impact triggered the alert',
+                            'sustained_tilt_with_rotation' => 'Sustained tilt and movement triggered the alert',
+                            'sustained_tilt_with_impact_and_rotation' => 'Sustained tilt, impact, and movement triggered the alert',
+                            default => 'Alert details recorded',
+                        };
+                        $movementStatus = strtolower((string) $incident['hall_movement_status']);
+                        $hallStatus = strtolower((string) $incident['hall_status']);
+                        $movementLabel = in_array($movementStatus, ['stationary', 'stopped'], true) || $hallStatus === 'stopped'
+                            ? 'Stationary · Bicycle was not moving when recorded'
+                            : (in_array($movementStatus, ['moving'], true) || $hallStatus === 'active'
+                                ? 'Moving · Bicycle was in motion when recorded'
+                                : ($hallStatus === 'waiting'
+                                    ? 'Movement could not be determined; waiting for a wheel pulse'
+                                    : 'Bicycle movement could not be determined'));
+                        $mpuLabel = match (strtolower((string) $incident['mpu_status'])) {
+                            'available' => 'Motion sensor available',
+                            'reported' => 'Motion sensor data reported',
+                            default => 'Motion sensor unavailable',
+                        };
+                        $gpsLabel = match (strtolower((string) $incident['gps_fix_status'])) {
+                            'fresh' => $incident['gps_location'] ? 'Location available' : 'GPS location unavailable',
+                            'stale' => 'Last GPS location is stale',
+                            default => 'GPS location unavailable',
+                        };
+                        $beforeSpeedLabel = $incident['hall_speed_before_kmh'] === null
+                            ? 'Speed not reported'
+                            : ((float) $incident['hall_speed_before_kmh'] === 0.0
+                                ? '0 km/h (stationary)'
+                                : number_format((float) $incident['hall_speed_before_kmh'], 1).' km/h');
+                        $currentSpeedLabel = $incident['hall_speed_kmh'] === null
+                            ? 'Speed not reported'
+                            : ((float) $incident['hall_speed_kmh'] === 0.0
+                                ? '0 km/h (stationary)'
+                                : number_format((float) $incident['hall_speed_kmh'], 1).' km/h');
+                    @endphp
                     <tr>
                         <td>{{ $incident['bicycle_name'] }} <small class="text-muted">{{ $incident['serial_number'] }}</small></td>
                         <td>
-                            <strong>{{ str_replace('_', ' ', $incident['classification']) }}</strong>
-                            <small class="text-muted d-block">{{ str_replace('_', ' ', $incident['detection_trigger'] ?? $incident['detection_reason'] ?? 'MPU6050') }}</small>
+                            <strong>{{ $classificationLabel }}</strong>
+                            <small class="text-muted d-block">{{ $triggerLabel }}</small>
                         </td>
                         <td>
-                            {{ $incident['tilt_degrees'] !== null ? number_format((float) $incident['tilt_degrees'], 1).'° tilt' : 'Tilt unavailable' }}
-                            <small class="text-muted d-block">{{ $incident['rotation_dps'] !== null ? number_format((float) $incident['rotation_dps'], 1).' dps' : 'Rotation unavailable' }}</small>
+                            {{ $incident['tilt_degrees'] !== null ? 'Bicycle tilt: '.number_format((float) $incident['tilt_degrees'], 0).'°' : 'Bicycle tilt unavailable' }}
+                            <small class="text-muted d-block">{{ $incident['rotation_dps'] !== null ? 'Rotation rate: '.number_format((float) $incident['rotation_dps'], 1).'°/s' : 'Rotation rate unavailable' }}</small>
                         </td>
                         <td>
-                            {{ $incident['impact_detected'] ? 'Detected' : 'Not detected' }}
+                            {{ $incident['impact_detected'] ? 'Impact recorded' : 'No impact recorded' }}
                             @if($incident['impact_force'] !== null)
-                                <small class="text-muted d-block">{{ number_format($incident['impact_force'], 2) }} G</small>
+                                <small class="text-muted d-block">{{ number_format($incident['impact_force'], 2) }} g</small>
                             @endif
                         </td>
                         <td>
-                            {{ $incident['hall_speed_before_kmh'] !== null ? number_format((float) $incident['hall_speed_before_kmh'], 1).' km/h' : 'N/A' }}
-                            <small class="text-muted"> / {{ $incident['hall_speed_kmh'] !== null ? number_format($incident['hall_speed_kmh'], 1).' km/h' : 'N/A' }}</small>
+                            {{ $beforeSpeedLabel }}
+                            <small class="text-muted"> / {{ $currentSpeedLabel }}</small>
                         </td>
                         <td>
-                            MPU {{ ucfirst($incident['mpu_status']) }}
+                            {{ $mpuLabel }}
                             <small class="text-muted d-block">
-                                Hall {{ ucfirst($incident['hall_status']) }} · {{ ucfirst(str_replace('_', ' ', $incident['hall_movement_status'])) }}
-                                · {{ $incident['hall_telemetry_fresh'] ? 'fresh snapshot' : 'stale/unavailable' }}
+                                {{ $movementLabel }}
+                                · {{ $incident['hall_telemetry_fresh'] ? 'Current speed reading' : 'Speed reading freshness unavailable' }}
                                 @if($incident['hall_pulse_count'] !== null)
-                                    · {{ number_format((int) $incident['hall_pulse_count']) }} pulses
+                                    · {{ number_format((int) $incident['hall_pulse_count']) }} wheel pulses
                                 @endif
                                 @if($incident['hall_pulse_age_ms'] !== null)
-                                    · last pulse {{ number_format($incident['hall_pulse_age_ms'] / 1000, 1) }}s before event
+                                    · Last wheel pulse {{ number_format($incident['hall_pulse_age_ms'] / 1000, 1) }} sec before incident
                                 @endif
                             </small>
                         </td>
                         <td>
-                            {{ ucfirst($incident['gps_fix_status']) }}
+                            {{ $gpsLabel }}
                             @if($incident['gps_location'])
                                 <small class="text-muted d-block">{{ $incident['gps_location'] }}</small>
                             @endif
                             @if($incident['gps_location_timestamp'])
-                                <small class="text-muted d-block">Fix {{ \Carbon\Carbon::parse($incident['gps_location_timestamp'])->diffForHumans() }}</small>
+                                <small class="text-muted d-block">Location recorded {{ \Carbon\Carbon::parse($incident['gps_location_timestamp'])->diffForHumans() }}</small>
                             @endif
                         </td>
                         <td>{{ ucfirst(str_replace('_', ' ', $incident['status'])) }} · {{ ucfirst($incident['severity']) }}
@@ -818,6 +869,70 @@
         updateRecentIncidents(data.recent_incidents || []);
     }
 
+    function monitoringIncidentLabel(classification) {
+        return ({
+            POTENTIAL_FALL: 'Possible Bicycle Fall',
+            IMPACT_DETECTED: 'Impact Detected',
+            POTENTIAL_ACCIDENT: 'Possible Accident'
+        })[String(classification || '').toUpperCase()] || 'Incident reported';
+    }
+
+    function monitoringTriggerLabel(incident) {
+        var trigger = String(incident.detection_trigger || incident.detection_reason || '').toLowerCase();
+        return ({
+            sustained_tilt: 'Bicycle remained tilted for over 1 second',
+            impact_threshold: 'Impact triggered the alert',
+            hard_impact: 'A strong impact triggered the alert',
+            rotation_and_tilt: 'Movement and tilt indicated a possible incident',
+            impact_and_rotation: 'Impact and movement triggered the alert',
+            impact_and_tilt: 'Impact and tilt triggered the alert',
+            impact_rotation_and_tilt: 'Impact, movement, and tilt triggered the alert',
+            sustained_tilt_with_impact: 'Sustained tilt and impact triggered the alert',
+            sustained_tilt_with_rotation: 'Sustained tilt and movement triggered the alert',
+            sustained_tilt_with_impact_and_rotation: 'Sustained tilt, impact, and movement triggered the alert'
+        })[trigger] || 'Alert details recorded';
+    }
+
+    function monitoringMovementLabel(incident) {
+        var movement = String(incident.hall_movement_status || '').toLowerCase();
+        var status = String(incident.hall_status || '').toLowerCase();
+        if (movement === 'stationary' || movement === 'stopped' || status === 'stopped') {
+            return 'Stationary · Bicycle was not moving when recorded';
+        }
+        if (movement === 'moving' || status === 'active') {
+            return 'Moving · Bicycle was in motion when recorded';
+        }
+        if (status === 'waiting') return 'Movement could not be determined; waiting for a wheel pulse';
+        return 'Bicycle movement could not be determined';
+    }
+
+    function monitoringSpeedLabel(speed) {
+        if (speed === null || speed === undefined || !Number.isFinite(Number(speed))) {
+            return 'Speed not reported';
+        }
+        return Number(speed) === 0
+            ? '0 km/h (stationary)'
+            : Number(speed).toFixed(1) + ' km/h';
+    }
+
+    function monitoringGpsLabel(status, location) {
+        if (String(status || '').toLowerCase() === 'fresh' && !location) {
+            return 'GPS location unavailable';
+        }
+        return ({
+            fresh: 'Location available',
+            stale: 'Last GPS location is stale',
+            unavailable: 'GPS location unavailable'
+        })[String(status || '').toLowerCase()] || 'GPS location unavailable';
+    }
+
+    function monitoringSensorLabel(status) {
+        return ({
+            available: 'Motion sensor available',
+            reported: 'Motion sensor data reported'
+        })[String(status || '').toLowerCase()] || 'Motion sensor unavailable';
+    }
+
     function updateRecentIncidents(incidents) {
         var body = document.getElementById('recentIncidentFeed');
         if (!body) return;
@@ -826,47 +941,43 @@
             return;
         }
         body.innerHTML = incidents.map(function (incident) {
-            var beforeSpeed = incident.hall_speed_before_kmh !== null && incident.hall_speed_before_kmh !== undefined
-                ? Number(incident.hall_speed_before_kmh).toFixed(1) + ' km/h'
-                : 'N/A';
-            var hallSpeed = incident.hall_speed_kmh !== null && incident.hall_speed_kmh !== undefined
-                ? Number(incident.hall_speed_kmh).toFixed(1) + ' km/h'
-                : 'N/A';
+            var beforeSpeed = monitoringSpeedLabel(incident.hall_speed_before_kmh);
+            var hallSpeed = monitoringSpeedLabel(incident.hall_speed_kmh);
             var reported = incident.event_timestamp
                 ? new Date(incident.event_timestamp).toLocaleString()
                 : '—';
-            var trigger = incident.detection_trigger || incident.detection_reason || 'MPU6050';
             var tilt = incident.tilt_degrees !== null && incident.tilt_degrees !== undefined
-                ? Number(incident.tilt_degrees).toFixed(1) + '°'
-                : 'Not reported';
+                ? 'Bicycle tilt: ' + Number(incident.tilt_degrees).toFixed(0) + '°'
+                : 'Bicycle tilt unavailable';
             var rotation = incident.rotation_dps !== null && incident.rotation_dps !== undefined
-                ? Number(incident.rotation_dps).toFixed(1) + ' dps'
-                : 'Rotation unavailable';
-            var impact = incident.impact_detected ? 'Detected' : 'Not detected';
+                ? 'Rotation rate: ' + Number(incident.rotation_dps).toFixed(1) + '°/s'
+                : 'Rotation rate unavailable';
+            var impact = incident.impact_detected ? 'Impact recorded' : 'No impact recorded';
             if (incident.impact_force !== null && incident.impact_force !== undefined) {
-                impact += ' · ' + Number(incident.impact_force).toFixed(2) + ' G';
+                impact += ' · ' + Number(incident.impact_force).toFixed(2) + ' g';
             }
-            var gps = incident.gps_fix_status || 'unavailable';
+            var gps = monitoringGpsLabel(incident.gps_fix_status, incident.gps_location);
             if (incident.gps_location) gps += ' · ' + incident.gps_location;
             if (incident.gps_location_timestamp) {
-                gps += ' · fix ' + new Date(incident.gps_location_timestamp).toLocaleString();
+                gps += ' · Location recorded ' + new Date(incident.gps_location_timestamp).toLocaleString();
             }
-            var sensorStatus = 'MPU ' + (incident.mpu_status || 'unavailable')
-                + ' · Hall ' + (incident.hall_status || 'unavailable')
-                + ' · ' + (incident.hall_movement_status || 'unknown').replace(/_/g, ' ')
-                + ' · ' + (incident.hall_telemetry_fresh ? 'fresh snapshot' : 'stale/unavailable');
+            var sensorStatus = monitoringSensorLabel(incident.mpu_status)
+                + ' · ' + monitoringMovementLabel(incident)
+                + ' · ' + (incident.hall_telemetry_fresh
+                    ? 'Current speed reading'
+                    : 'Speed reading freshness unavailable');
             if (incident.hall_pulse_count !== null && incident.hall_pulse_count !== undefined) {
-                sensorStatus += ' · ' + Number(incident.hall_pulse_count).toLocaleString() + ' pulses';
+                sensorStatus += ' · ' + Number(incident.hall_pulse_count).toLocaleString() + ' wheel pulses';
             }
             if (incident.hall_pulse_age_ms !== null && incident.hall_pulse_age_ms !== undefined) {
-                sensorStatus += ' · last pulse ' + (Number(incident.hall_pulse_age_ms) / 1000).toFixed(1)
-                    + 's before event';
+                sensorStatus += ' · Last wheel pulse ' + Math.round(Number(incident.hall_pulse_age_ms) / 1000)
+                    + ' sec before incident';
             }
             return '<tr>'
                 + '<td>' + escapeIncidentText(incident.bicycle_name) + ' <small class="text-muted">'
                 + escapeIncidentText(incident.serial_number || '') + '</small></td>'
-                + '<td><strong>' + escapeIncidentText((incident.classification || 'POTENTIAL_ACCIDENT').replace(/_/g, ' '))
-                + '</strong><small class="text-muted d-block">' + escapeIncidentText(trigger.replace(/_/g, ' ')) + '</small></td>'
+                + '<td><strong>' + escapeIncidentText(monitoringIncidentLabel(incident.classification))
+                + '</strong><small class="text-muted d-block">' + escapeIncidentText(monitoringTriggerLabel(incident)) + '</small></td>'
                 + '<td>' + escapeIncidentText(tilt) + '<small class="text-muted d-block">'
                 + escapeIncidentText(rotation) + '</small></td>'
                 + '<td>' + escapeIncidentText(impact) + '</td>'
