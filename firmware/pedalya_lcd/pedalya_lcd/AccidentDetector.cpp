@@ -402,6 +402,7 @@ void AccidentDetector::poll() {
         } else {
             consecutiveReadFailures_++;
             totalReadFailures_++;
+            cancelFallTiltEvaluation("invalid MPU sample", now, reading_.tiltDegrees);
             if (readOk && (allZero || accelZero)) {
                 Serial.printf("[mpu] read rejected: burst returned zero-counts (sleeping/reset? failure #%u)\n",
                               (unsigned)consecutiveReadFailures_);
@@ -475,21 +476,49 @@ void AccidentDetector::poll() {
     if ((uint32_t)(now - triggeredAtMs_) < ACCIDENT_REARM_COOLDOWN_MS) return;
 
     if (!calm()) {
+        if (calmSinceMs_ != 0) {
+            Serial.println("[accident] recovery interrupted; upright-stability timer reset");
+        }
         calmSinceMs_ = 0;
         return;
     }
 
-    // calmSinceMs_ cannot legitimately be 0 here: the cooldown above has
-    // already put us past ACCIDENT_REARM_COOLDOWN_MS.
     if (calmSinceMs_ == 0) {
         calmSinceMs_ = now;
+        Serial.printf("[accident] recovery stable; rearm timer started (%lu ms)\n",
+                      (unsigned long)ACCIDENT_REARM_CALM_MS);
         return;
     }
-    if ((uint32_t)(now - calmSinceMs_) >= ACCIDENT_REARM_CALM_MS) rearm();
+    if ((uint32_t)(now - calmSinceMs_) >= ACCIDENT_REARM_CALM_MS) {
+        Serial.println("[accident] recovery complete; rearming for future incidents");
+        rearm();
+    }
 }
 
 void AccidentDetector::acknowledge() {
     triggered_ = false;
+}
+
+void AccidentDetector::cancelFallTiltEvaluation(
+    const char* reason, uint32_t now, float tiltDegrees) {
+    if (fallTiltActive_) {
+        const uint32_t elapsedEndMs = fallTiltBelowThreshold_
+            ? fallTiltBelowSinceMs_
+            : now;
+        const uint32_t elapsedMs =
+            (uint32_t)(elapsedEndMs - fallTiltStartedAtMs_ - fallTiltPausedMs_);
+        Serial.printf("[fall] evaluation cancelled: %s; tilt=%.1f deg, elapsed=%lu ms\n",
+                      reason, (double)tiltDegrees, (unsigned long)elapsedMs);
+    }
+    fallTiltActive_ = false;
+    fallTiltStartedAtMs_ = 0;
+    fallTiltBelowSinceMs_ = 0;
+    fallTiltPausedMs_ = 0;
+    fallTiltBelowThreshold_ = false;
+    fallQualificationLogged_ = false;
+    fallLastProgressBucket_ = 0;
+    fallHadImpact_ = false;
+    fallHadRotation_ = false;
 }
 
 void AccidentDetector::evaluate(const uint8_t* raw, uint32_t now) {
@@ -529,6 +558,7 @@ void AccidentDetector::evaluate(const uint8_t* raw, uint32_t now) {
     if (rawMagG < 0.2f) {
         // Physical sanity check: static acceleration < 0.2g is impossible on Earth
         // for an active sensor. Indicates sleeping ADC, unpowered sensor, or bus fault.
+        cancelFallTiltEvaluation("implausible acceleration", now, reading_.tiltDegrees);
         return;
     }
     // Upper plausibility guard: >3.5g on a stationary sensor at 1g means the
@@ -578,9 +608,7 @@ void AccidentDetector::evaluate(const uint8_t* raw, uint32_t now) {
 
     // Never trigger while settling or disarmed!
     if (!armed_ || settling_) {
-        fallTiltActive_ = false;
-        fallHadImpact_ = false;
-        fallHadRotation_ = false;
+        cancelFallTiltEvaluation("detector not armed", now, sample.tiltDegrees);
         return;
     }
 
@@ -589,19 +617,63 @@ void AccidentDetector::evaluate(const uint8_t* raw, uint32_t now) {
         if (!fallTiltActive_) {
             fallTiltActive_ = true;
             fallTiltStartedAtMs_ = now;
+            fallTiltBelowThreshold_ = false;
+            fallTiltPausedMs_ = 0;
+            fallQualificationLogged_ = false;
+            fallLastProgressBucket_ = 0;
             fallHadImpact_ = false;
             fallHadRotation_ = false;
+            Serial.printf("[fall] threshold crossed: %.1f deg\n", (double)sample.tiltDegrees);
+            Serial.println("[fall] evaluation started");
+        }
+    } else if (fallTiltActive_) {
+        if (!fallTiltBelowThreshold_) {
+            fallTiltBelowThreshold_ = true;
+            fallTiltBelowSinceMs_ = now;
+            Serial.printf("[fall] below threshold: %.1f deg; reset if sustained for %lu ms\n",
+                          (double)sample.tiltDegrees,
+                          (unsigned long)ACCIDENT_FALL_TILT_RESET_GRACE_MS);
+        }
+    }
+
+    if (fallTiltActive_) {
+        sample.fallEvaluationActive = true;
+        if (sample.fallTilt) {
+            if (fallTiltBelowThreshold_) {
+                fallTiltPausedMs_ += (uint32_t)(now - fallTiltBelowSinceMs_);
+                fallTiltBelowSinceMs_ = 0;
+                fallTiltBelowThreshold_ = false;
+            }
+            sample.fallTiltElapsedMs =
+                (uint32_t)(now - fallTiltStartedAtMs_ - fallTiltPausedMs_);
+        } else {
+            sample.fallTiltElapsedMs =
+                (uint32_t)(fallTiltBelowSinceMs_ - fallTiltStartedAtMs_ - fallTiltPausedMs_);
+            if ((uint32_t)(now - fallTiltBelowSinceMs_) >= ACCIDENT_FALL_TILT_RESET_GRACE_MS) {
+                cancelFallTiltEvaluation("tilt remained below threshold", now, sample.tiltDegrees);
+                sample.fallEvaluationActive = false;
+                sample.fallTiltElapsedMs = 0;
+            }
         }
         fallHadImpact_ = fallHadImpact_ || sample.impact;
         fallHadRotation_ = fallHadRotation_ || sample.rotation;
-        sample.fallTiltElapsedMs = (uint32_t)(now - fallTiltStartedAtMs_);
-        sample.sustainedFallTilt =
-            sample.fallTiltElapsedMs >= ACCIDENT_FALL_TILT_HOLD_MS;
-    } else {
-        fallTiltActive_ = false;
-        fallTiltStartedAtMs_ = 0;
-        fallHadImpact_ = false;
-        fallHadRotation_ = false;
+
+        if (sample.fallTilt) {
+            const uint8_t progressBucket = (uint8_t)(sample.fallTiltElapsedMs / 250UL);
+            if (progressBucket > fallLastProgressBucket_ &&
+                sample.fallTiltElapsedMs < ACCIDENT_FALL_TILT_HOLD_MS) {
+                fallLastProgressBucket_ = progressBucket;
+                Serial.printf("[fall] elapsed=%lu/%lu ms\n",
+                              (unsigned long)sample.fallTiltElapsedMs,
+                              (unsigned long)ACCIDENT_FALL_TILT_HOLD_MS);
+            }
+            sample.sustainedFallTilt =
+                sample.fallTiltElapsedMs >= ACCIDENT_FALL_TILT_HOLD_MS;
+            if (sample.sustainedFallTilt && !fallQualificationLogged_) {
+                fallQualificationLogged_ = true;
+                Serial.println("[fall] sustained tilt qualified");
+            }
+        }
     }
     reading_ = sample;
 
@@ -609,21 +681,31 @@ void AccidentDetector::evaluate(const uint8_t* raw, uint32_t now) {
     if (sample.gyroMagnitudeDps > peakRotationDps_) peakRotationDps_ = sample.gyroMagnitudeDps;
     if (sample.tiltDegrees > peakTiltDegrees_) peakTiltDegrees_ = sample.tiltDegrees;
 
-    // Keep impact evaluation independent from the sustained-tilt timer. Tilt
-    // without impact must persist for the full fall-evaluation interval.
+    // The full sustained-tilt interval is already the fall debounce. Do not
+    // put a qualified fall through the generic impact confirmation counter.
+    if (sample.sustainedFallTilt) {
+        Serial.println("[fall] sustained-tilt event accepted; impact is not required");
+        fire(sample, now);
+        return;
+    }
+
+    // Keep impact evaluation independent from the sustained-tilt timer.
     const bool candidate =
         (sample.impact && (sample.rotation || sample.tilt)) ||
-        sample.magnitudeG >= ACCIDENT_HARD_IMPACT_G ||
-        sample.sustainedFallTilt;
+        sample.magnitudeG >= ACCIDENT_HARD_IMPACT_G;
 
     if (!candidate) {
         if (hits_ > 0 && ++misses_ > (uint8_t)ACCIDENT_TRIGGER_TOLERANCE) {
+            Serial.println("[mpu] event candidate cleared before confirmation");
             hits_ = 0;
             misses_ = 0;
         }
         return;
     }
 
+    const uint8_t nextHit = (uint8_t)(hits_ + 1);
+    Serial.printf("[mpu] impact/motion candidate confirmation %u/%u\n",
+                  (unsigned)nextHit, (unsigned)ACCIDENT_TRIGGER_SAMPLES);
     if (++hits_ >= (uint8_t)ACCIDENT_TRIGGER_SAMPLES) fire(sample, now);
 }
 
@@ -686,6 +768,11 @@ void AccidentDetector::fire(const AccidentReading& sample, uint32_t now) {
     misses_ = 0;
     fallTiltActive_ = false;
     fallTiltStartedAtMs_ = 0;
+    fallTiltBelowSinceMs_ = 0;
+    fallTiltPausedMs_ = 0;
+    fallTiltBelowThreshold_ = false;
+    fallQualificationLogged_ = false;
+    fallLastProgressBucket_ = 0;
     fallHadImpact_ = false;
     fallHadRotation_ = false;
 
@@ -757,6 +844,11 @@ void AccidentDetector::rearm() {
     misses_ = 0;
     fallTiltActive_ = false;
     fallTiltStartedAtMs_ = 0;
+    fallTiltBelowSinceMs_ = 0;
+    fallTiltPausedMs_ = 0;
+    fallTiltBelowThreshold_ = false;
+    fallQualificationLogged_ = false;
+    fallLastProgressBucket_ = 0;
     fallHadImpact_ = false;
     fallHadRotation_ = false;
     previousMagnitudeG_ = reading_.magnitudeG;

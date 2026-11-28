@@ -451,10 +451,10 @@
  *  The IMU shares the I²C bus with the LCD, so it is read with the raw
  *  register interface and no extra library.
  *
- *  An accident is only reported when a *hard* signal and a *contextual* one
- *  agree, or when the impact is violent enough to stand on its own. Ordinary
- *  riding produces plenty of 1 g to 2 g of cornering and curb noise, so a
- *  single accelerometer reading is never treated as an accident by itself.
+ *  Impact-based reports need a *hard* signal and a *contextual* one to agree,
+ *  or an impact violent enough to stand on its own. Sustained tilt has a
+ *  separate potential-fall path. Ordinary riding produces plenty of 1 g to
+ *  2 g of cornering and curb noise, so a single reading is never enough.
  *
  *  The accelerometer runs at ±8 g rather than the ±2 g default. A crash
  *  regularly exceeds 2 g, and at ±2 g the part saturates: the firmware would
@@ -533,6 +533,12 @@
 #define ACCIDENT_FALL_TILT_HOLD_MS 1000UL
 #endif
 
+// Ignore brief below-threshold sample noise; a continuous drop below 45
+// degrees for this long cancels the sustained-tilt evaluation.
+#ifndef ACCIDENT_FALL_TILT_RESET_GRACE_MS
+#define ACCIDENT_FALL_TILT_RESET_GRACE_MS 200UL
+#endif
+
 // Consecutive agreeing samples needed to fire, and how many single samples may
 // drop out in between. The tolerance absorbs the bounce as a bike hits and
 // rebounds without letting a momentary spike through.
@@ -544,14 +550,13 @@
 #define ACCIDENT_TRIGGER_TOLERANCE 1
 #endif
 
-// Once an accident fires the detector stays latched for this long, so a rider
-// sliding along the ground produces one report rather than one per sample.
+// Incident latching already prevents repeats. Rearm after the bicycle has
+// returned upright and remained calm for ACCIDENT_REARM_CALM_MS.
 #ifndef ACCIDENT_REARM_COOLDOWN_MS
-#define ACCIDENT_REARM_COOLDOWN_MS 60000UL
+#define ACCIDENT_REARM_COOLDOWN_MS 0UL
 #endif
 
-// After the cooldown, the bike must also be quiet for this long before the
-// detector can fire again. Upright, still, and not spinning.
+// The bike must be quiet for this long before the detector can fire again.
 #ifndef ACCIDENT_REARM_CALM_MS
 #define ACCIDENT_REARM_CALM_MS 5000UL
 #endif
@@ -574,16 +579,9 @@
 #define ACCIDENT_TRACE_INTERVAL_MS 1000UL
 #endif
 
-// A report that the server rejects is retried rather than dropped: the admin
-// is never told about an accident the rider cannot see was sent.
+// A queued report is retained and retried until the server accepts it.
 #ifndef ACCIDENT_REPORT_RETRY_MS
 #define ACCIDENT_REPORT_RETRY_MS 3000UL
-#endif
-
-// Attempts actually spent talking to the server. Time spent offline does not
-// count against this, so a long outage does not silently discard the report.
-#ifndef ACCIDENT_REPORT_MAX_ATTEMPTS
-#define ACCIDENT_REPORT_MAX_ATTEMPTS 20
 #endif
 
 #ifndef ACCIDENT_LCD_HOLD_MS

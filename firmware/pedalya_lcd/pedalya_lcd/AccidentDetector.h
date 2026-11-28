@@ -32,6 +32,7 @@ struct AccidentReading {
     bool rotation = false;
     bool tilt = false;
     bool fallTilt = false;
+    bool fallEvaluationActive = false;
     uint32_t fallTiltElapsedMs = 0;
     bool sustainedFallTilt = false;
 };
@@ -151,6 +152,7 @@ private:
     bool readBlock(uint8_t address, uint8_t reg, uint8_t* dest, size_t length);
     void evaluate(const uint8_t* raw, uint32_t now);
     void fire(const AccidentReading& sample, uint32_t now);
+    void cancelFallTiltEvaluation(const char* reason, uint32_t now, float tiltDegrees);
     bool calm() const;
     void rearm();
 
@@ -165,6 +167,8 @@ private:
     uint32_t triggeredAtMs_ = 0;
     uint32_t calmSinceMs_ = 0;
     uint32_t fallTiltStartedAtMs_ = 0;
+    uint32_t fallTiltBelowSinceMs_ = 0;
+    uint32_t fallTiltPausedMs_ = 0;
 
     bool triggered_ = false;
     bool armed_ = false;
@@ -192,6 +196,9 @@ private:
     uint8_t hits_ = 0;
     uint8_t misses_ = 0;
     bool fallTiltActive_ = false;
+    bool fallTiltBelowThreshold_ = false;
+    bool fallQualificationLogged_ = false;
+    uint8_t fallLastProgressBucket_ = 0;
     bool fallHadImpact_ = false;
     bool fallHadRotation_ = false;
 

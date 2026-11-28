@@ -73,6 +73,7 @@ static void setNetworkWait(bool waiting);
 /** An accident report waiting to be delivered, or delivered. */
 struct PendingAccident {
     bool active = false;
+    bool waitingForNetwork = false;
     AccidentReportContext context;
     uint32_t attempts = 0;
     uint32_t nextAttemptMs = 0;
@@ -169,6 +170,13 @@ static void queueAccidentReport(const AccidentEvent& event) {
         pendingAccident.context.hasLastGpsFix = true;
         pendingAccident.context.gpsFixStatus = "stale";
     }
+
+    Serial.printf("[accident] report queued event=%s class=%s GPS=%s Hall=%s history=%u\n",
+                  pendingAccident.context.eventId,
+                  pendingAccident.context.event.classification,
+                  pendingAccident.context.gpsFixStatus,
+                  pendingAccident.context.hallSpeed.status,
+                  (unsigned)pendingAccident.context.historyCount);
 }
 
 #if ACCIDENT_ENABLED
@@ -211,7 +219,7 @@ static const char* accidentArmNote() {
             return note;
         }
         case AccidentArmState::WaitingForCalm:
-            return "  [cooldown done - set it down still to re-arm]";
+            return "  [recovery: upright and still to re-arm]";
         case AccidentArmState::Settling: {
             static char note[28];
             snprintf(note, sizeof(note), "  [settling %lus]",
@@ -243,11 +251,12 @@ static void pollAccidentDetection() {
         lastAccidentTraceMs = now;
         const AccidentReading& sample = accidentDetector.reading();
         const bool valid = accidentDetector.hasValidSample();
-        char fallEvaluation[36] = "";
-        if (sample.fallTilt) {
-            snprintf(fallEvaluation, sizeof(fallEvaluation), "  fall=eval %lu/%lu ms",
+        char fallEvaluation[64] = "";
+        if (sample.fallEvaluationActive) {
+            snprintf(fallEvaluation, sizeof(fallEvaluation), "  fall=eval %lu/%lu ms%s",
                      (unsigned long)sample.fallTiltElapsedMs,
-                     (unsigned long)ACCIDENT_FALL_TILT_HOLD_MS);
+                     (unsigned long)ACCIDENT_FALL_TILT_HOLD_MS,
+                     sample.fallTilt ? "" : " (below-threshold grace)");
         }
         Serial.printf("[mpu] a=%.2f,%.2f,%.2f g  |a|=%.2f g  w=%.0f dps  tilt=%.0f deg%s%s%s\n",
                       (double)sample.accelXG, (double)sample.accelYG, (double)sample.accelZG,
@@ -265,6 +274,8 @@ static void pollAccidentDetection() {
     accidentDetector.acknowledge();
 
     Serial.println("POSSIBLE ACCIDENT");
+    Serial.printf("[accident] potential event generated: %s via %s (%s)\n",
+                  event.classification, event.detectionTrigger, event.detectionReason);
     Serial.printf("[accident] peak %.2f g, %.0f dps, %.0f deg from upright\n",
                   (double)event.peakMagnitudeG, (double)event.peakRotationDps,
                   (double)event.peakTiltDegrees);
@@ -279,13 +290,8 @@ static void pollAccidentDetection() {
 /**
  * Deliver a queued accident report, retrying until the backend accepts it.
  *
- * Offline time is not counted as an attempt, so a bike that crashes with no
- * signal still reports once it reconnects rather than being written off.
- *
- * A rejected key is the one failure that is never retried. Nothing about waiting
- * makes an unprovisioned bicycle authentic, so retrying it would only spend the
- * retry budget and lose the crash. That report is abandoned with the reason
- * spelled out, because it needs a human to reissue a key.
+ * The pending report is independent of detector recovery and stays queued until
+ * the backend acknowledges it. Offline time does not consume an attempt.
  */
 static void serviceAccidentReport() {
     if (!pendingAccident.active) return;
@@ -295,26 +301,31 @@ static void serviceAccidentReport() {
 
     if (!api.connected()) {
         // Waiting on the WiFi/SIM reconnect paths in loop(); not a failed attempt.
+        if (!pendingAccident.waitingForNetwork) {
+            Serial.println("[accident] network unavailable; report retained in retry queue");
+            pendingAccident.waitingForNetwork = true;
+        }
         pendingAccident.nextAttemptMs = now + ACCIDENT_REPORT_RETRY_MS;
         return;
     }
 
-    if (pendingAccident.attempts >= ACCIDENT_REPORT_MAX_ATTEMPTS) {
-        Serial.printf("[accident] giving up after %lu attempts; the admin was never reached\n",
-                      (unsigned long)pendingAccident.attempts);
-        pendingAccident.active = false;
-        return;
+    if (pendingAccident.waitingForNetwork) {
+        Serial.println("[accident] network restored; retrying queued report");
+        pendingAccident.waitingForNetwork = false;
     }
 
     pendingAccident.attempts++;
     pendingAccident.nextAttemptMs = now + ACCIDENT_REPORT_RETRY_MS;
 
     String error;
+    Serial.printf("[accident] report transmission started (attempt %lu)\n",
+                  (unsigned long)pendingAccident.attempts);
     setNetworkWait(true);
     const bool reported = api.reportAccident(pendingAccident.context, error);
     setNetworkWait(false);
+    Serial.printf("[accident] HTTP response status=%d\n", api.lastStatus());
     if (reported) {
-        Serial.printf("[accident] admin notified (attempt %lu)%s\n",
+        Serial.printf("[accident] report accepted; admin notified (attempt %lu)%s\n",
                       (unsigned long)pendingAccident.attempts,
                       pendingAccident.context.hasGpsFix ? " with GPS location" : " without GPS location");
         display.showMessageFor(3000, "! ACCIDENT ALERT",
@@ -324,25 +335,11 @@ static void serviceAccidentReport() {
         return;
     }
 
-    // 401 and 403 are answers, not faults: the server understood this device
-    // and refused it, and it will refuse it identically on every later try.
     const int status = api.lastStatus();
+    Serial.printf("[accident] report rejected: %s\n", error.c_str());
     if (status == 401 || status == 403) {
-        Serial.println("[accident] NOT SENT: this device is not authenticated.");
-        Serial.printf("[accident] %s from %s. The crash was detected and logged here,\n",
-                      status == 401 ? "401 Unauthorized" : "403 Forbidden",
-                      ACCIDENT_REPORT_PATH);
-        Serial.println("[accident] but no admin was alerted and the server has no record of it.");
-        Serial.println("[accident] This is a provisioning fault, not a network one, so the");
-        Serial.println("[accident] report was abandoned instead of retried. To fix it:");
-        Serial.println("[accident]   1. Set the fleet PEDALYA_API_KEY in pedalya_lcd/secrets.h.");
-        Serial.println("[accident]   2. It must match backend services.device_api_key");
-        Serial.println("[accident]      (the backend DEVICE_API_KEY environment value).");
-        Serial.println("[accident]   3. Reflash after provisioning; do not use the bicycle's");
-        Serial.println("[accident]      per-bicycle DEVICE_API_KEY for this fleet endpoint.");
-        Serial.println("[accident] This report was not persisted; the next event can send");
-        Serial.println("[accident] after the matching fleet key is configured.");
-        pendingAccident.active = false;
+        Serial.println("[accident] authentication rejected; report retained for retry (check fleet API key)");
+        pendingAccident.nextAttemptMs = now + ACCIDENT_REPORT_RETRY_MS;
         return;
     }
 
