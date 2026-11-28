@@ -173,6 +173,13 @@
     <a href="{{ route('admin.theft-alerts.index') }}"
        class="{{ request()->routeIs('admin.theft-alerts.*') ? 'active' : '' }}">
         <i class="bi bi-shield-exclamation"></i> Theft Detection
+        @if($unresolvedTheft > 0)
+            <span class="admin-nav__badge admin-nav__badge--danger">{{ $unresolvedTheft > 99 ? '99+' : $unresolvedTheft }}</span>
+        @endif
+    </a>
+    <a href="{{ route('admin.geofence.index') }}"
+       class="{{ request()->routeIs('admin.geofence.*') ? 'active' : '' }}">
+        <i class="bi bi-bounding-box-circles"></i> Circular Geofence
     </a>
 </div>
 

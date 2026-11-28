@@ -20,7 +20,6 @@
     $activeRentalsCount = Rental::activeListCount();
     $recentNotifs = $notificationService->getRecentForUser(auth()->id());
     $unackTheft = Accident::where('type', 'theft')->where('acknowledged', false)->count();
-    $unresolvedTheft = Accident::where('type', 'theft')->whereIn('status', ['open', 'investigating'])->count();
     $unackAccidents = Accident::whereIn('type', ['accident', 'impact_detected'])->where('acknowledged', false)->count();
     $pendingMaint = MaintenanceRecord::whereIn('status', ['scheduled', 'in_progress'])->count();
     $blacklistedCount = User::where('role', User::ROLE_RIDER)
@@ -77,19 +76,15 @@
             'label' => 'Incidents & Alerts',
             'icon' => 'bi-shield-check',
             'items' => [
-                ['title' => 'Accident Monitoring', 'icon' => 'bi-activity', 'route' => 'admin.accidents.index', 'active' => ['admin.accidents.*'], 'badge' => $unackAccidents, 'badgeType' => 'warning'],
                 ['title' => 'Notifications', 'icon' => 'bi-bell', 'route' => 'admin.notifications.index', 'active' => ['admin.notifications.*'], 'badge' => $unreadNotifs, 'badgeId' => 'sidebarNotifBadge'],
                 [
                     'label' => 'Monitoring',
                     'title' => 'Monitoring',
                     'icon' => 'bi-grid',
-                    'active' => ['admin.monitoring.*', 'admin.geofence.*', 'admin.theft-alerts.*'],
+                    'active' => ['admin.accidents.*', 'admin.monitoring.*', 'admin.geofence.*', 'admin.theft-alerts.*'],
                     'items' => [
+                        ['title' => 'Accident Monitoring', 'icon' => 'bi-activity', 'route' => 'admin.accidents.index', 'active' => ['admin.accidents.*'], 'badge' => $unackAccidents, 'badgeType' => 'warning'],
                         ['title' => 'Live GPS Tracking', 'icon' => 'bi-geo-alt', 'route' => 'admin.monitoring.index', 'section' => 'gps', 'sub' => 'Real-time positions', 'active' => ['admin.monitoring.index']],
-                        ['title' => 'Circular Geofence', 'icon' => 'bi-bounding-box-circles', 'route' => 'admin.geofence.index', 'sub' => 'Azuela Cove riding zone', 'active' => ['admin.geofence.*']],
-                        ['title' => 'Smart Lock Control', 'icon' => 'bi-lock', 'route' => 'admin.monitoring.index', 'section' => 'locks', 'query' => '?section=locks', 'sub' => 'Remote lock / unlock', 'active' => ['admin.monitoring.index']],
-                        ['title' => 'IoT Device Monitoring', 'icon' => 'bi-cpu', 'route' => 'admin.monitoring.index', 'section' => 'devices', 'query' => '?section=devices', 'sub' => 'Firmware & telemetry', 'active' => ['admin.monitoring.index']],
-                        ['title' => 'Theft Detection', 'icon' => 'bi-shield-exclamation', 'route' => 'admin.theft-alerts.index', 'sub' => 'Alerts & incident log', 'badge' => $unresolvedTheft, 'badgeType' => 'danger', 'active' => ['admin.theft-alerts.*']],
                     ],
                 ],
             ],

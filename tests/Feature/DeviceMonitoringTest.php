@@ -57,6 +57,36 @@ class DeviceMonitoringTest extends TestCase
         ], $overrides));
     }
 
+    public function test_monitoring_navigation_keeps_five_tabs_and_two_sidebar_links(): void
+    {
+        $html = $this->devicesPage($this->makeAdmin());
+
+        $this->assertSame(
+            1,
+            preg_match(
+                '~<div class="admin-nav[^"]*" data-collapsible>\s*<button[^>]*data-tooltip="Monitoring".*?</button>\s*<div class="admin-nav__sub">(.*?)</div>\s*</div>~s',
+                $html,
+                $sidebarMatch
+            )
+        );
+        preg_match_all('~<a\b[^>]*data-tooltip="([^"]+)"[^>]*>~', $sidebarMatch[1], $sidebarLinks);
+        $this->assertSame(['Accident Monitoring', 'Live GPS Tracking'], $sidebarLinks[1]);
+
+        $this->assertSame(1, preg_match('~<div class="section-tabs">(.*?)</div>~s', $html, $tabsMatch));
+        preg_match_all('~<a\b[^>]*>(.*?)</a>~s', $tabsMatch[1], $tabs);
+        $tabLabels = array_map(
+            static fn (string $tab): string => trim(preg_replace('/\s+/', ' ', strip_tags($tab))),
+            $tabs[1]
+        );
+        $this->assertSame([
+            'Live GPS Tracking',
+            'Smart Lock Control',
+            'IoT Device Monitoring',
+            'Theft Detection',
+            'Circular Geofence',
+        ], $tabLabels);
+    }
+
     public function test_only_registered_bicycle_renders_a_live_card(): void
     {
         $admin = $this->makeAdmin();

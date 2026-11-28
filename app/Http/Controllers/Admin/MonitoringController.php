@@ -48,6 +48,9 @@ class MonitoringController extends Controller
 
         $geofence = $this->geofenceService->getConfig();
         $recentIncidents = $this->recentIncidents();
+        $unresolvedTheft = Accident::where('type', 'theft')
+            ->whereIn('status', ['open', 'investigating'])
+            ->count();
 
         foreach ($bicycles as $bike) {
             $gps = $this->gpsSnapshot($bike);
@@ -88,7 +91,8 @@ class MonitoringController extends Controller
             'bicycles',
             'geofence',
             'section',
-            'recentIncidents'
+            'recentIncidents',
+            'unresolvedTheft'
         ));
     }
 
