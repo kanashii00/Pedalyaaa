@@ -38,6 +38,32 @@
 @endsection
 
 @section('content')
+@php
+    $maintenancePresentation = static function ($record): array {
+        $description = (string) $record->description;
+        $isAccidentInspection = $record->type === 'other'
+            && (
+                str_contains(strtolower($description), 'reported bicycle incident')
+                || str_contains(strtolower($description), 'accident report')
+            );
+        $notes = trim((string) $record->notes);
+        $incidentReferences = [];
+        if ($isAccidentInspection && preg_match_all('/Incident reference:\s*#(\d+)/i', $notes, $matches)) {
+            $incidentReferences = array_values(array_unique($matches[1]));
+        }
+
+        return [
+            'type' => $isAccidentInspection ? 'Accident Inspection' : ucfirst($record->type),
+            'description' => $isAccidentInspection
+                ? 'Bicycle placed in maintenance following a reported incident. Inspection is pending to determine whether repairs are needed.'
+                : $description,
+            'incidentReferences' => $incidentReferences,
+            'notes' => $isAccidentInspection
+                ? trim((string) preg_replace('/^Incident reference:.*$/mi', '', $notes))
+                : $notes,
+        ];
+    };
+@endphp
 {{-- Module tabs directly follow the page heading, like the Returns workflow. --}}
 <div class="maintenance-tabs" aria-label="Maintenance record views">
     <a href="{{ route('admin.maintenance.index') }}" class="maintenance-tab {{ !$showHistory ? 'active' : '' }}">
@@ -94,6 +120,7 @@
         <tbody>
             @forelse($activeMaintenance as $m)
             <tr>
+                @php($display = $maintenancePresentation($m))
                 <td data-label="Bicycle" class="cell-title">
                     <a href="{{ route('admin.bicycles.show', $m->bicycleId) }}" style="text-decoration:none;">
                         {{ $m->bicycle->name ?? $m->bicycleId }}
@@ -103,12 +130,15 @@
                     @endif
                 </td>
                 <td data-label="Type">
-                    {{ ucfirst($m->type) }}
-                    @if($m->description)
-                        <small class="text-muted d-block">{{ $m->description }}</small>
+                    {{ $display['type'] }}
+                    @if($display['description'])
+                        <small class="text-muted d-block">{{ $display['description'] }}</small>
                     @endif
-                    @if($m->notes)
-                        <small class="text-muted d-block">{{ $m->notes }}</small>
+                    @foreach($display['incidentReferences'] as $incidentReference)
+                        <small class="text-muted d-block">Incident #{{ $incidentReference }}</small>
+                    @endforeach
+                    @if($display['notes'])
+                        <small class="text-muted d-block">{{ $display['notes'] }}</small>
                     @endif
                 </td>
                 <td data-label="Severity">
@@ -260,12 +290,24 @@
         <tbody>
             @forelse($maintenanceHistory as $m)
             <tr>
+                @php($display = $maintenancePresentation($m))
                 <td data-label="Bicycle" class="cell-title">
                     <a href="{{ route('admin.bicycles.show', $m->bicycleId) }}" style="text-decoration:none;">
                         {{ $m->bicycle->name ?? $m->bicycleId }}
                     </a>
                 </td>
-                <td data-label="Type">{{ ucfirst($m->type) }}</td>
+                <td data-label="Type">
+                    {{ $display['type'] }}
+                    @if($display['description'])
+                        <small class="text-muted d-block">{{ $display['description'] }}</small>
+                    @endif
+                    @foreach($display['incidentReferences'] as $incidentReference)
+                        <small class="text-muted d-block">Incident #{{ $incidentReference }}</small>
+                    @endforeach
+                    @if($display['notes'])
+                        <small class="text-muted d-block">{{ $display['notes'] }}</small>
+                    @endif
+                </td>
                 <td data-label="Severity">
                     @switch($m->severity)
                         @case('low')

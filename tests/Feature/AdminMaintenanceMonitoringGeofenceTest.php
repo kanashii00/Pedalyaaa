@@ -67,8 +67,10 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
         ]);
         $completed = $this->makeMaintenanceRecord([
             'bicycleId' => $bike->id,
+            'type' => 'other',
             'status' => MaintenanceRecord::STATUS_COMPLETED,
-            'description' => 'Earlier service history',
+            'description' => 'Automatic maintenance hold created after bicycle accident report: potential fall (minor severity).',
+            'notes' => 'Incident reference: #'.$accident->id.' (device event pdy001-fall-legacy); bicycle serial PDY-001',
         ]);
 
         $this->actingAs($admin)
@@ -76,12 +78,14 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             ->assertOk()
             ->assertSee('Pedalya 001')
             ->assertSee('PDY-001')
-            ->assertSee('Maintenance required following a reported bicycle incident.')
-            ->assertSee('Incident reference: #'.$accident->id)
-            ->assertSee('device event pdy001-fall-legacy');
+            ->assertSee('Accident Inspection')
+            ->assertSee('Bicycle placed in maintenance following a reported incident. Inspection is pending to determine whether repairs are needed.')
+            ->assertSee('Incident #'.$accident->id)
+            ->assertDontSee('pdy001-fall-legacy');
 
         $this->assertDatabaseCount('maintenance_records', 2);
         $this->assertSame(MaintenanceRecord::STATUS_COMPLETED, $completed->fresh()->status);
+        $this->assertStringContainsString('Automatic maintenance hold created', $completed->fresh()->description);
         $this->assertDatabaseHas('maintenance_records', [
             'bicycleId' => $bike->id,
             'status' => MaintenanceRecord::STATUS_SCHEDULED,
@@ -90,6 +94,14 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.maintenance.index'))->assertOk();
         $this->assertDatabaseCount('maintenance_records', 2);
+
+        $this->actingAs($admin)
+            ->get(route('admin.maintenance.history'))
+            ->assertOk()
+            ->assertSee('Accident Inspection')
+            ->assertSee('Bicycle placed in maintenance following a reported incident. Inspection is pending to determine whether repairs are needed.')
+            ->assertSee('Incident #'.$accident->id)
+            ->assertDontSee('pdy001-fall-legacy');
     }
 
     public function test_maintenance_schedule_does_not_add_non_maintenance_bicycles_with_accidents(): void
@@ -135,6 +147,7 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             ->get(route('admin.maintenance.index'))
             ->assertOk()
             ->assertSee('PDY-002')
+            ->assertDontSee('Accident Inspection')
             ->assertSee('Administrator inspection already underway.')
             ->assertSee('Incident reference: #'.$accident->id);
 
@@ -318,6 +331,77 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.bicycles.status'))->assertOk();
         $this->actingAs($admin)->get(route('admin.bicycles.status', ['status' => 'rented', 'lock' => 'unlocked', 'connectivity' => 'offline', 'search' => 'x']))->assertOk();
+    }
+
+    public function test_bicycle_status_humanizes_labels_and_keeps_internal_filter_values(): void
+    {
+        $admin = $this->makeAdmin();
+        $rider = $this->makeRider(['name' => 'Rider Example']);
+        $this->makeBicycle([
+            'name' => 'Rented Bicycle',
+            'status' => Bicycle::STATUS_RENTED,
+            'currentRider' => $rider->id,
+            'batteryLevel' => null,
+            'lockStatus' => Bicycle::LOCK_UNLOCKED,
+            'lastHeartbeat' => now()->subHours(2),
+        ]);
+        $this->makeBicycle([
+            'name' => 'Maintenance Bicycle',
+            'status' => Bicycle::STATUS_MAINTENANCE,
+            'batteryLevel' => null,
+            'lastHeartbeat' => now()->subHours(2),
+            'condition' => 'needs_service',
+        ]);
+        $this->makeBicycle([
+            'name' => 'Unavailable Bicycle',
+            'status' => Bicycle::STATUS_AVAILABLE,
+            'batteryLevel' => null,
+            'lockStatus' => Bicycle::LOCK_LOCKED,
+            'lastHeartbeat' => null,
+        ]);
+        $this->makeOutOfServiceBicycle(['name' => 'Unconfigured Bicycle']);
+
+        $html = $this->actingAs($admin)
+            ->get(route('admin.bicycles.status'))
+            ->assertOk()
+            ->getContent();
+        $visibleText = strip_tags($html);
+
+        foreach ([
+            'Total Bikes',
+            'Currently Rented',
+            'Under Maintenance',
+            'Device Online',
+            'Device Offline',
+            'Out of Service',
+            'Not Equipped',
+            'N/A',
+            'Current Renter',
+            'Last Update',
+            'Availability',
+            'Lock Status',
+            'Connection Status',
+            'Rider Example',
+            'Needs Service',
+        ] as $label) {
+            $this->assertStringContainsString($label, $visibleText);
+        }
+        $response = $this->actingAs($admin)->get(route('admin.bicycles.status'))->assertOk();
+        $response->assertDontSee('>out_of_service<', false);
+        $response->assertDontSee('>Out_of_service<', false);
+        $response->assertDontSee('>maintenance<', false);
+
+        $filteredHtml = $this->actingAs($admin)
+            ->get(route('admin.bicycles.status', [
+                'status' => Bicycle::STATUS_OUT_OF_SERVICE,
+                'lock' => Bicycle::LOCK_UNLOCKED,
+                'connectivity' => 'offline',
+            ]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('value="out_of_service" selected', $filteredHtml);
+        $this->assertStringContainsString('value="unlocked" selected', $filteredHtml);
+        $this->assertStringContainsString('value="offline" selected', $filteredHtml);
     }
 
     public function test_monitoring_bicycle_status_returns_json(): void
