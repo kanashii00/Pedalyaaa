@@ -57,7 +57,7 @@ class DeviceMonitoringTest extends TestCase
         ], $overrides));
     }
 
-    public function test_monitoring_navigation_has_four_tabs_and_three_sidebar_links(): void
+    public function test_monitoring_navigation_has_three_tabs_and_four_sidebar_links(): void
     {
         $html = $this->devicesPage($this->makeAdmin());
 
@@ -70,7 +70,12 @@ class DeviceMonitoringTest extends TestCase
             )
         );
         preg_match_all('~<a\b[^>]*data-tooltip="([^"]+)"[^>]*>~', $sidebarMatch[1], $sidebarLinks);
-        $this->assertSame(['Accident Monitoring', 'Live GPS Tracking', 'Theft Detection'], $sidebarLinks[1]);
+        $this->assertSame([
+            'Accident Monitoring',
+            'Live GPS Tracking',
+            'Theft Detection',
+            'Circular Geofence',
+        ], $sidebarLinks[1]);
 
         $this->assertSame(1, preg_match('~<div class="section-tabs">(.*?)</div>~s', $html, $tabsMatch));
         preg_match_all('~<a\b[^>]*>(.*?)</a>~s', $tabsMatch[1], $tabs);
@@ -82,7 +87,6 @@ class DeviceMonitoringTest extends TestCase
             'Live GPS Tracking',
             'Smart Lock Control',
             'IoT Device Monitoring',
-            'Circular Geofence',
         ], $tabLabels);
     }
 

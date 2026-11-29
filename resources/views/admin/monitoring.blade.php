@@ -169,10 +169,6 @@
             <i class="bi {{ $sectionIcons[$key] }}"></i> {{ $title }}
         </a>
     @endforeach
-    <a href="{{ route('admin.geofence.index') }}"
-       class="{{ request()->routeIs('admin.geofence.*') ? 'active' : '' }}">
-        <i class="bi bi-bounding-box-circles"></i> Circular Geofence
-    </a>
 </div>
 
 {{-- Live GPS map --}}

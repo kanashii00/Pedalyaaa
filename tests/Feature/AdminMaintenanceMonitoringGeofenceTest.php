@@ -282,11 +282,12 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
         // Theft Detection is available in the Monitoring sidebar, not the page tabs.
         $response->assertSee('data-tooltip="Theft Detection"', false)
             ->assertSee('href="' . route('admin.theft-alerts.index') . '"', false)
+            ->assertSee('data-tooltip="Circular Geofence"', false)
+            ->assertSee('href="' . route('admin.geofence.index') . '"', false)
             ->assertDontSee('<i class="bi bi-shield-exclamation"></i> Theft Detection', false);
         $response->assertSee('Live GPS Tracking')
             ->assertSee('Smart Lock Control')
-            ->assertSee('IoT Device Monitoring')
-            ->assertSee('Circular Geofence');
+            ->assertSee('IoT Device Monitoring');
 
         $theftPage = $this->actingAs($admin)
             ->get(route('admin.theft-alerts.index'))
@@ -296,6 +297,14 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             $theftPage->getContent()
         );
         $theftPage->assertDontSee('<div class="section-tabs">', false);
+
+        $geofencePage = $this->actingAs($admin)
+            ->get(route('admin.geofence.index'))
+            ->assertOk();
+        $this->assertMatchesRegularExpression(
+            '/class="admin-nav__link active"\s+data-tooltip="Circular Geofence"/',
+            $geofencePage->getContent()
+        );
     }
 
     public function test_monitoring_removed_map_section_falls_back_to_gps(): void
