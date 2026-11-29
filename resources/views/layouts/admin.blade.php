@@ -85,6 +85,7 @@
                     'items' => [
                         ['title' => 'Accident Monitoring', 'icon' => 'bi-activity', 'route' => 'admin.accidents.index', 'active' => ['admin.accidents.*'], 'badge' => $unackAccidents, 'badgeType' => 'warning'],
                         ['title' => 'Live GPS Tracking', 'icon' => 'bi-geo-alt', 'route' => 'admin.monitoring.index', 'section' => 'gps', 'sub' => 'Real-time positions', 'active' => ['admin.monitoring.index']],
+                        ['title' => 'Theft Detection', 'icon' => 'bi-shield-exclamation', 'route' => 'admin.theft-alerts.index', 'active' => ['admin.theft-alerts.*'], 'badge' => $unackTheft, 'badgeType' => 'danger'],
                     ],
                 ],
             ],

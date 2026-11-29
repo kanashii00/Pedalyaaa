@@ -272,25 +272,30 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             ->assertDontSee('Fleet Status');
     }
 
-    public function test_monitoring_tab_bar_links_to_theft_detection_module(): void
+    public function test_theft_detection_is_in_monitoring_sidebar_not_top_tabs(): void
     {
         $admin = $this->makeAdmin();
         $this->makeBicycle(['currentLat' => 14.6, 'currentLng' => 120.99]);
 
         $response = $this->actingAs($admin)->get(route('admin.monitoring.index'))->assertOk();
 
-        // The tab sits alongside the existing sections and links to its own module.
-        $response->assertSee(route('admin.theft-alerts.index'), false)
-            ->assertSee('bi-shield-exclamation', false)
-            ->assertSee('Theft Detection');
-
-        // It must not disturb the other monitoring tabs.
+        // Theft Detection is available in the Monitoring sidebar, not the page tabs.
+        $response->assertSee('data-tooltip="Theft Detection"', false)
+            ->assertSee('href="' . route('admin.theft-alerts.index') . '"', false)
+            ->assertDontSee('<i class="bi bi-shield-exclamation"></i> Theft Detection', false);
         $response->assertSee('Live GPS Tracking')
             ->assertSee('Smart Lock Control')
-            ->assertSee('IoT Device Monitoring');
+            ->assertSee('IoT Device Monitoring')
+            ->assertSee('Circular Geofence');
 
-        // The module it points at is still reachable.
-        $this->actingAs($admin)->get(route('admin.theft-alerts.index'))->assertOk();
+        $theftPage = $this->actingAs($admin)
+            ->get(route('admin.theft-alerts.index'))
+            ->assertOk();
+        $this->assertMatchesRegularExpression(
+            '/class="admin-nav__link active"\s+data-tooltip="Theft Detection"/',
+            $theftPage->getContent()
+        );
+        $theftPage->assertDontSee('<div class="section-tabs">', false);
     }
 
     public function test_monitoring_removed_map_section_falls_back_to_gps(): void
