@@ -319,7 +319,12 @@ class IoTService
             : Accident::create($attributes);
 
         if ($accident->wasRecentlyCreated && $bicycle) {
-            $bicycle->update(['status' => Bicycle::STATUS_MAINTENANCE]);
+            app(MaintenanceService::class)->placeBicycleInMaintenance(
+                $bicycle,
+                'Automatic maintenance hold created after bicycle accident report: '
+                    . str_replace('_', ' ', strtolower($classification))
+                    . ' (' . $severity . ' severity).'
+            );
         }
 
         if ($accident->wasRecentlyCreated) {

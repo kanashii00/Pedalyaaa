@@ -6,6 +6,7 @@ use App\Models\Bicycle;
 use App\Models\DeviceCommand;
 use App\Models\GpsLog;
 use App\Models\Accident;
+use App\Models\MaintenanceRecord;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -241,6 +242,11 @@ class ApiDeviceTest extends TestCase
             ->assertJsonPath('result.duplicate', true);
 
         $this->assertDatabaseCount('accidents', 1);
+        $this->assertDatabaseCount('maintenance_records', 1);
+        $this->assertSame(
+            MaintenanceRecord::STATUS_SCHEDULED,
+            MaintenanceRecord::firstOrFail()->status
+        );
         $incident = Accident::firstOrFail();
         $this->assertNull($incident->gpsLocation);
         $this->assertSame('device-event-001', $incident->deviceEventId);

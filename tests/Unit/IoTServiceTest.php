@@ -6,6 +6,7 @@ use App\Models\Accident;
 use App\Models\Bicycle;
 use App\Models\DeviceCommand;
 use App\Models\DeviceStatus;
+use App\Models\MaintenanceRecord;
 use App\Models\SystemSetting;
 use App\Services\DeviceCommandService;
 use App\Services\GeofenceService;
@@ -167,6 +168,14 @@ class IoTServiceTest extends TestCase
         $bike->refresh();
         $this->assertSame(Bicycle::STATUS_MAINTENANCE, $bike->status);
         $this->assertNotNull(Accident::find($result['accidentId']));
+        $maintenance = MaintenanceRecord::where('bicycleId', $bike->id)
+            ->whereIn('status', [
+                MaintenanceRecord::STATUS_SCHEDULED,
+                MaintenanceRecord::STATUS_IN_PROGRESS,
+            ])
+            ->first();
+        $this->assertNotNull($maintenance);
+        $this->assertStringContainsString('accident report', $maintenance->description);
     }
 
     public function test_process_accident_report_low_impact_is_minor(): void
