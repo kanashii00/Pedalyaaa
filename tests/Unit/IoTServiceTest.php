@@ -175,7 +175,12 @@ class IoTServiceTest extends TestCase
             ])
             ->first();
         $this->assertNotNull($maintenance);
-        $this->assertStringContainsString('accident report', $maintenance->description);
+        $this->assertSame(
+            'Maintenance required following a reported bicycle incident.',
+            $maintenance->description
+        );
+        $this->assertStringContainsString('Incident reference: #'.$result['accidentId'], $maintenance->notes);
+        $this->assertStringContainsString($bike->serialNumber, $maintenance->notes);
     }
 
     public function test_process_accident_report_low_impact_is_minor(): void

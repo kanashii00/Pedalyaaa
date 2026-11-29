@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Accident;
 use App\Models\Bicycle;
 use App\Models\MaintenanceRecord;
 use Carbon\Carbon;
@@ -21,6 +22,7 @@ class MaintenanceService
         Bicycle $bicycle,
         ?string $description = null,
         ?int $createdBy = null,
+        ?Accident $accident = null,
     ): MaintenanceRecord {
         $existing = MaintenanceRecord::where('bicycleId', $bicycle->id)
             ->whereIn('status', [MaintenanceRecord::STATUS_SCHEDULED, MaintenanceRecord::STATUS_IN_PROGRESS])
@@ -28,16 +30,21 @@ class MaintenanceService
             ->first();
 
         if ($existing) {
-            return $existing;
+            return $accident
+                ? $this->attachAccidentDetails($existing, $bicycle, $accident)
+                : $existing;
         }
 
         $record = MaintenanceRecord::create([
             'bicycleId' => $bicycle->id,
             'bicycleName' => $bicycle->name,
-            'description' => $description ?? 'Maintenance initiated from Bicycle Inventory',
+            'description' => $accident
+                ? 'Maintenance required following a reported bicycle incident.'
+                : ($description ?? 'Maintenance initiated from Bicycle Inventory'),
             'type' => 'other',
             'severity' => 'low',
             'status' => MaintenanceRecord::STATUS_SCHEDULED,
+            'scheduledDate' => $accident?->created_at,
             'createdBy' => $createdBy,
         ]);
 
@@ -51,7 +58,103 @@ class MaintenanceService
             ]
             : ['status' => Bicycle::STATUS_MAINTENANCE]);
 
-        return $record;
+        return $accident
+            ? $this->attachAccidentDetails($record, $bicycle, $accident)
+            : $record;
+    }
+
+    /**
+     * Backfill missing schedule rows for bicycles already held in maintenance
+     * after an accident report. Other maintenance statuses and incidents are
+     * deliberately left untouched.
+     */
+    public function reconcileAccidentMaintenance(): void
+    {
+        $accidents = Accident::with('bicycle')
+            ->whereIn('type', ['accident', 'impact_detected'])
+            ->whereHas('bicycle', fn ($query) => $query->where('status', Bicycle::STATUS_MAINTENANCE))
+            ->latest('created_at')
+            ->get()
+            ->unique('bicycleId');
+
+        foreach ($accidents as $accident) {
+            if ($accident->bicycle) {
+                $this->ensureAccidentMaintenanceRecord($accident->bicycle, $accident);
+            }
+        }
+    }
+
+    public function ensureAccidentMaintenanceRecord(
+        Bicycle $bicycle,
+        Accident $accident
+    ): ?MaintenanceRecord {
+        if ($bicycle->status !== Bicycle::STATUS_MAINTENANCE
+            || (int) $accident->bicycleId !== (int) $bicycle->id
+            || ! in_array($accident->type, ['accident', 'impact_detected'], true)) {
+            return null;
+        }
+
+        $record = MaintenanceRecord::where('bicycleId', $bicycle->id)
+            ->whereIn('status', [MaintenanceRecord::STATUS_SCHEDULED, MaintenanceRecord::STATUS_IN_PROGRESS])
+            ->latest()
+            ->first();
+
+        if (! $record) {
+            $record = MaintenanceRecord::create([
+                'bicycleId' => $bicycle->id,
+                'bicycleName' => $bicycle->name,
+                'description' => 'Maintenance required following a reported bicycle incident.',
+                'type' => 'other',
+                'severity' => 'low',
+                'scheduledDate' => $accident->created_at,
+                'status' => MaintenanceRecord::STATUS_SCHEDULED,
+            ]);
+        }
+
+        return $this->attachAccidentDetails($record, $bicycle, $accident);
+    }
+
+    private function attachAccidentDetails(
+        MaintenanceRecord $record,
+        Bicycle $bicycle,
+        Accident $accident
+    ): MaintenanceRecord {
+        $incidentReference = 'Incident reference: #'.$accident->id;
+        if ($accident->deviceEventId) {
+            $incidentReference .= ' (device event '.$accident->deviceEventId.')';
+        }
+        if ($bicycle->serialNumber) {
+            $incidentReference .= '; bicycle serial '.$bicycle->serialNumber;
+        }
+
+        $notes = trim((string) $record->notes);
+        if (! str_contains($notes, 'Incident reference: #'.$accident->id)) {
+            $notes = trim($notes . ($notes !== '' ? "\n" : '') . $incidentReference);
+        }
+
+        $description = (string) $record->description;
+        if (str_contains(strtolower($description), 'accident report')) {
+            $description = 'Maintenance required following a reported bicycle incident.';
+        }
+
+        $updates = [];
+        if (! $record->bicycleName) {
+            $updates['bicycleName'] = $bicycle->name;
+        }
+        if ($description !== $record->description) {
+            $updates['description'] = $description;
+        }
+        if (! $record->scheduledDate) {
+            $updates['scheduledDate'] = $accident->created_at;
+        }
+        if ($notes !== trim((string) $record->notes)) {
+            $updates['notes'] = $notes;
+        }
+        if ($updates !== []) {
+            $record->fill($updates)->save();
+        }
+
+        return $updates !== [] ? $record->fresh() : $record;
     }
 
     /**

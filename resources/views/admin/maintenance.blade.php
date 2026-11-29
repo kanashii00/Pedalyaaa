@@ -98,8 +98,19 @@
                     <a href="{{ route('admin.bicycles.show', $m->bicycleId) }}" style="text-decoration:none;">
                         {{ $m->bicycle->name ?? $m->bicycleId }}
                     </a>
+                    @if($m->bicycle?->serialNumber)
+                        <small class="text-muted d-block">{{ $m->bicycle->serialNumber }}</small>
+                    @endif
                 </td>
-                <td data-label="Type">{{ ucfirst($m->type) }}</td>
+                <td data-label="Type">
+                    {{ ucfirst($m->type) }}
+                    @if($m->description)
+                        <small class="text-muted d-block">{{ $m->description }}</small>
+                    @endif
+                    @if($m->notes)
+                        <small class="text-muted d-block">{{ $m->notes }}</small>
+                    @endif
+                </td>
                 <td data-label="Severity">
                     @switch($m->severity)
                         @case('low')

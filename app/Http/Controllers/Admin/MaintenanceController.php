@@ -6,14 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Bicycle;
 use App\Models\MaintenanceRecord;
+use App\Services\MaintenanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class MaintenanceController extends Controller
 {
+    public function __construct(private MaintenanceService $maintenanceService) {}
+
     public function index(Request $request): Response|RedirectResponse
     {
+        $this->maintenanceService->reconcileAccidentMaintenance();
+
         $statusFilter = $request->input('status');
         $activeStatuses = [MaintenanceRecord::STATUS_SCHEDULED, MaintenanceRecord::STATUS_IN_PROGRESS];
         $historyStatuses = [MaintenanceRecord::STATUS_COMPLETED, MaintenanceRecord::STATUS_CANCELLED];

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Accident;
 use App\Models\Bicycle;
 use App\Models\DeviceStatus;
 use App\Models\GpsLog;
@@ -45,6 +46,102 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             ->assertSee('Maintenance History')
             ->assertSee('Active Maintenance');
         $this->actingAs($admin)->get(route('admin.maintenance.index', ['status' => 'in_progress', 'bicycleId' => $bike->id, 'date_from' => '2026-01-01', 'date_to' => '2026-12-31']))->assertOk();
+    }
+
+    public function test_maintenance_schedule_backfills_and_displays_accident_maintenance_for_maintenance_bicycles(): void
+    {
+        $admin = $this->makeAdmin();
+        $bike = $this->makeBicycle([
+            'name' => 'Pedalya 001',
+            'serialNumber' => 'PDY-001',
+            'status' => Bicycle::STATUS_MAINTENANCE,
+        ]);
+        $accident = Accident::create([
+            'bicycleId' => $bike->id,
+            'type' => 'accident',
+            'severity' => 'minor',
+            'description' => 'Potential fall detected.',
+            'deviceEventId' => 'pdy001-fall-legacy',
+            'status' => 'open',
+            'acknowledged' => false,
+        ]);
+        $completed = $this->makeMaintenanceRecord([
+            'bicycleId' => $bike->id,
+            'status' => MaintenanceRecord::STATUS_COMPLETED,
+            'description' => 'Earlier service history',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.maintenance.index'))
+            ->assertOk()
+            ->assertSee('Pedalya 001')
+            ->assertSee('PDY-001')
+            ->assertSee('Maintenance required following a reported bicycle incident.')
+            ->assertSee('Incident reference: #'.$accident->id)
+            ->assertSee('device event pdy001-fall-legacy');
+
+        $this->assertDatabaseCount('maintenance_records', 2);
+        $this->assertSame(MaintenanceRecord::STATUS_COMPLETED, $completed->fresh()->status);
+        $this->assertDatabaseHas('maintenance_records', [
+            'bicycleId' => $bike->id,
+            'status' => MaintenanceRecord::STATUS_SCHEDULED,
+            'scheduledDate' => $accident->created_at,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.maintenance.index'))->assertOk();
+        $this->assertDatabaseCount('maintenance_records', 2);
+    }
+
+    public function test_maintenance_schedule_does_not_add_non_maintenance_bicycles_with_accidents(): void
+    {
+        $admin = $this->makeAdmin();
+        $bike = $this->makeBicycle(['status' => Bicycle::STATUS_AVAILABLE]);
+        Accident::create([
+            'bicycleId' => $bike->id,
+            'type' => 'accident',
+            'severity' => 'minor',
+            'description' => 'Potential fall detected.',
+            'status' => 'open',
+            'acknowledged' => false,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.maintenance.index'))->assertOk();
+        $this->assertDatabaseMissing('maintenance_records', ['bicycleId' => $bike->id]);
+        $this->assertSame(Bicycle::STATUS_AVAILABLE, $bike->fresh()->status);
+    }
+
+    public function test_maintenance_schedule_reuses_an_existing_active_record_for_an_accident(): void
+    {
+        $admin = $this->makeAdmin();
+        $bike = $this->makeBicycle([
+            'serialNumber' => 'PDY-002',
+            'status' => Bicycle::STATUS_MAINTENANCE,
+        ]);
+        $accident = Accident::create([
+            'bicycleId' => $bike->id,
+            'type' => 'impact_detected',
+            'severity' => 'moderate',
+            'description' => 'Impact detected.',
+            'status' => 'open',
+            'acknowledged' => false,
+        ]);
+        $record = $this->makeMaintenanceRecord([
+            'bicycleId' => $bike->id,
+            'status' => MaintenanceRecord::STATUS_IN_PROGRESS,
+            'description' => 'Administrator inspection already underway.',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.maintenance.index'))
+            ->assertOk()
+            ->assertSee('PDY-002')
+            ->assertSee('Administrator inspection already underway.')
+            ->assertSee('Incident reference: #'.$accident->id);
+
+        $this->assertDatabaseCount('maintenance_records', 1);
+        $this->assertSame(MaintenanceRecord::STATUS_IN_PROGRESS, $record->fresh()->status);
+        $this->assertStringContainsString('Administrator inspection already underway.', $record->fresh()->description);
+        $this->assertStringContainsString('Incident reference: #'.$accident->id, $record->fresh()->notes);
     }
 
     public function test_maintenance_store_creates_record_and_marks_bike_maintenance(): void
@@ -101,6 +198,7 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
 
         $this->assertSame(MaintenanceRecord::STATUS_COMPLETED, $record->fresh()->status);
         $this->assertNotNull($record->fresh()->completedDate);
+        $this->assertSame(Bicycle::STATUS_AVAILABLE, $bike->fresh()->status);
     }
 
     public function test_schedule_status_updates_keep_the_success_toast_but_suppress_its_duplicate_banner(): void
