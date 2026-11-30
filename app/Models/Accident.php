@@ -14,7 +14,13 @@ class Accident extends Model
 
     protected $fillable = [
         'bicycleId',
+        'bicycleIdSnapshot',
+        'riderIdSnapshot',
+        'rentalIdSnapshot',
+        'bicycleName',
+        'bicycleSerial',
         'rentalId',
+        'rentalReference',
         'riderId',
         'riderName',
         'type',
@@ -65,6 +71,32 @@ class Accident extends Model
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $incident): void {
+            if ($incident->bicycleId) {
+                $incident->bicycleIdSnapshot ??= $incident->bicycleId;
+                $bicycle = Bicycle::find($incident->bicycleId);
+                $incident->bicycleName ??= $bicycle?->name;
+                $incident->bicycleSerial ??= $bicycle?->serialNumber;
+            }
+
+            if ($incident->rentalId) {
+                $incident->rentalIdSnapshot ??= $incident->rentalId;
+                $rental = Rental::with('rider')->find($incident->rentalId);
+                $incident->rentalReference ??= $rental?->rentalId;
+                $incident->riderId ??= $rental?->riderId;
+                $incident->riderName ??= $rental?->riderName ?: $rental?->rider?->name;
+            }
+
+            if (! $incident->riderName && $incident->riderId) {
+                $incident->riderName = User::whereKey($incident->riderId)->value('name');
+            }
+
+            $incident->riderIdSnapshot ??= $incident->riderId;
+        });
     }
 
     public function bicycle(): BelongsTo

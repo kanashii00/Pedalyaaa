@@ -484,17 +484,28 @@ class ReportService
             $query->where('status', $filters['status']);
         }
         if ($this->hasFilter($filters, 'bicycleId')) {
-            $query->where('bicycleId', $filters['bicycleId']);
+            $query->where(function ($query) use ($filters) {
+                $query->where('bicycleId', $filters['bicycleId'])
+                    ->orWhere('bicycleIdSnapshot', $filters['bicycleId']);
+            });
         }
         if ($this->hasFilter($filters, 'riderId')) {
-            $query->where('reportedBy', $filters['riderId']);
+            $query->where(function ($query) use ($filters) {
+                $query->where('riderId', $filters['riderId'])
+                    ->orWhere('riderIdSnapshot', $filters['riderId'])
+                    ->orWhere('reportedBy', $filters['riderId']);
+            });
         }
         if ($this->hasFilter($filters, 'search')) {
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
                 $q->where('description', 'like', "%{$search}%")
                   ->orWhere('actionTaken', 'like', "%{$search}%")
-                  ->orWhere('type', 'like', "%{$search}%");
+                  ->orWhere('type', 'like', "%{$search}%")
+                  ->orWhere('bicycleName', 'like', "%{$search}%")
+                  ->orWhere('bicycleSerial', 'like', "%{$search}%")
+                  ->orWhere('riderName', 'like', "%{$search}%")
+                  ->orWhere('rentalReference', 'like', "%{$search}%");
             });
         }
 
@@ -567,13 +578,20 @@ class ReportService
             $query->where('status', $filters['status']);
         }
         if (isset($filters['bicycleId']) && $filters['bicycleId'] !== '') {
-            $query->where('bicycleId', $filters['bicycleId']);
+            $query->where(function ($query) use ($filters) {
+                $query->where('bicycleId', $filters['bicycleId'])
+                    ->orWhere('bicycleIdSnapshot', $filters['bicycleId']);
+            });
         }
         if (isset($filters['search']) && $filters['search'] !== '') {
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
                 $q->where('description', 'like', "%{$search}%")
-                    ->orWhere('actionTaken', 'like', "%{$search}%");
+                    ->orWhere('actionTaken', 'like', "%{$search}%")
+                    ->orWhere('bicycleName', 'like', "%{$search}%")
+                    ->orWhere('bicycleSerial', 'like', "%{$search}%")
+                    ->orWhere('riderName', 'like', "%{$search}%")
+                    ->orWhere('rentalReference', 'like', "%{$search}%");
             });
         }
 

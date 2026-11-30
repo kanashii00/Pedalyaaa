@@ -32,8 +32,8 @@ class ReportTableBuilder
         foreach ($report['data'] as $accident) {
             $rows[] = [
                 '#' . $accident->id,
-                $accident->rider?->name ?? $accident->reportedBy ?? '—',
-                $accident->bicycle?->name ?? $accident->bicycleId,
+                $accident->rider?->name ?? $accident->riderName ?? $accident->reportedBy ?? '—',
+                $accident->bicycle?->name ?? $accident->bicycleName ?? $accident->bicycleIdSnapshot ?? $accident->bicycleId,
                 $this->locationLabel($accident->gpsLocation),
                 $this->formatTimestamp($accident->created_at),
                 ucfirst($accident->severity ?? '—'),
@@ -90,7 +90,7 @@ class ReportTableBuilder
                 $accident->id,
                 $accident->type,
                 $accident->severity,
-                $accident->bicycle?->name ?? $accident->bicycleId,
+                $accident->bicycle?->name ?? $accident->bicycleName ?? $accident->bicycleIdSnapshot ?? $accident->bicycleId,
                 $accident->description,
                 $this->locationLabel($accident->gpsLocation),
                 $accident->status,
@@ -128,7 +128,7 @@ class ReportTableBuilder
         foreach ($report['data'] as $theft) {
             $rows[] = [
                 '#' . $theft->id,
-                $theft->bicycle?->name ?? $theft->bicycleId,
+                $theft->bicycle?->name ?? $theft->bicycleName ?? $theft->bicycleIdSnapshot ?? $theft->bicycleId,
                 ucfirst($theft->severity ?? '—'),
                 $theft->description ?? '—',
                 $this->locationLabel($theft->gpsLocation),

@@ -596,9 +596,9 @@
                                         <a href="javascript:void(0)" class="theft-bike-link fw-semibold text-truncate d-block"
                                            data-view-incident="{{ $alert->id }}"
                                            title="Click to view Incident #{{ $alert->id }} details">
-                                            {{ $alert->bicycle->name ?? 'Unknown' }}
+                                            {{ $alert->bicycle?->name ?? $alert->bicycleName ?? 'Unknown' }}
                                         </a>
-                                        <small class="text-muted d-block text-truncate">#{{ $alert->bicycleId }} &bull; {{ $alert->bicycle->serialNumber ?? 'N/A' }}</small>
+                                        <small class="text-muted d-block text-truncate">#{{ $alert->bicycleIdSnapshot ?? $alert->bicycleId }} &bull; {{ $alert->bicycle?->serialNumber ?? $alert->bicycleSerial ?? 'N/A' }}</small>
                                     </div>
                                 </div>
                             </td>
@@ -619,8 +619,8 @@
                                 @endif
                             </td>
                             <td class="theft-col-rental">
-                                @if($alert->rentalId)
-                                    <code class="px-2 py-1 rounded" style="background: rgba(255,255,255,0.06); color: var(--brand); font-size: 11px;">#{{ $alert->rentalId }}</code>
+                                @if($alert->rentalReference || $alert->rentalIdSnapshot || $alert->rentalId)
+                                    <code class="px-2 py-1 rounded" style="background: rgba(255,255,255,0.06); color: var(--brand); font-size: 11px;">#{{ $alert->rentalReference ?? $alert->rentalIdSnapshot ?? $alert->rentalId }}</code>
                                 @else
                                     <span class="text-muted">&mdash;</span>
                                 @endif

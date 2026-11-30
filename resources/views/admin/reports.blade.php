@@ -1032,7 +1032,7 @@ function renderTheftTable(records, page) {
         var tsStr = ts ? new Date(ts).toLocaleString() : '-';
         html += '<tr>'
             + '<td><code>#' + esc(r.id) + '</code></td>'
-            + '<td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleId || '-') + '</td>'
+            + '<td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleName || r.bicycleIdSnapshot || r.bicycleId || '-') + '</td>'
             + '<td><span class="badge bg-' + sevClass + '">' + esc(r.severity || '-') + '</span></td>'
             + '<td class="text-truncate" style="max-width:200px;" title="' + esc(r.description || '') + '">' + esc(r.description || '-') + '</td>'
             + '<td>' + formatLocation(r) + '</td>'
@@ -1077,8 +1077,8 @@ function renderAccidentTable(records, page) {
 
         html += '<tr>'
             + '<td><code>#' + esc(a.id) + '</code></td>'
-            + '<td class="fw-semibold">' + esc((a.rider && a.rider.name) || a.reportedBy || '-') + '</td>'
-            + '<td>' + esc((a.bicycle && a.bicycle.name) || a.bicycleId || '-') + '</td>'
+            + '<td class="fw-semibold">' + esc((a.rider && a.rider.name) || a.riderName || a.reportedBy || '-') + '</td>'
+            + '<td>' + esc((a.bicycle && a.bicycle.name) || a.bicycleName || a.bicycleIdSnapshot || a.bicycleId || '-') + '</td>'
             + '<td class="text-truncate" style="max-width:140px;">' + loc + '</td>'
             + '<td>' + tsStr + '</td>'
             + '<td><span class="badge bg-' + sevClass + '">' + esc(a.severity || '-') + '</span></td>'
@@ -1375,8 +1375,8 @@ function viewAccidentDetail(index) {
 
     function field(label, value, wide) { return '<dl class="accident-detail__field' + (wide ? ' accident-detail__field--wide' : '') + '"><dt>' + label + '</dt><dd>' + value + '</dd></dl>'; }
     var html = '<div class="accident-detail__grid">'
-        + field('Rider', esc((a.rider && a.rider.name) || a.reportedBy || '-'))
-        + field('Bicycle', esc((a.bicycle && a.bicycle.name) || a.bicycleId || '-'))
+        + field('Rider', esc((a.rider && a.rider.name) || a.riderName || a.reportedBy || '-'))
+        + field('Bicycle', esc((a.bicycle && a.bicycle.name) || a.bicycleName || a.bicycleIdSnapshot || a.bicycleId || '-'))
         + field('Type', esc(a.type || '-'))
         + field('Date / Time', esc(tsStr))
         + field('Severity', '<span class="badge-admin badge-admin--' + sevClass + '">' + esc(a.severity || '-') + '</span>')
@@ -1441,7 +1441,7 @@ function renderIncidentTable(records, page) {
             + '<td><code>#' + esc(r.id) + '</code></td>'
             + '<td>' + esc(r.type || '-') + '</td>'
             + '<td><span class="badge bg-' + sevClass + '">' + esc(r.severity || '-') + '</span></td>'
-            + '<td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleId || '-') + '</td>'
+            + '<td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleName || r.bicycleIdSnapshot || r.bicycleId || '-') + '</td>'
             + '<td>' + esc(r.description || '-') + '</td>'
             + '<td>' + esc(r.status || '-') + '</td>'
             + '<td>' + (r.acknowledged ? '<i class="bi bi-check-circle-fill text-success"></i> Yes' : '<i class="bi bi-x-circle text-muted"></i> No') + '</td>'
@@ -1536,7 +1536,7 @@ function doPrintReport(type) {
         headers = '<th>Theft ID</th><th>Bicycle</th><th>Severity</th><th>Description</th><th>Location</th><th>Status</th><th>Acknowledged</th><th>Timestamp</th>';
         records.forEach(function (r) {
             var ts = r.createdAt || r.created_at;
-            rows += '<tr><td>#' + esc(r.id) + '</td><td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleId || '-') + '</td>'
+            rows += '<tr><td>#' + esc(r.id) + '</td><td>' + esc((r.bicycle && r.bicycle.name) || r.bicycleName || r.bicycleIdSnapshot || r.bicycleId || '-') + '</td>'
                 + '<td>' + esc(r.severity || '-') + '</td>'
                 + '<td>' + esc(r.description || '-') + '</td>'
                 + '<td>' + esc(formatLocation(r)) + '</td>'
@@ -1548,8 +1548,8 @@ function doPrintReport(type) {
         headers = '<th>Accident ID</th><th>Rider</th><th>Bicycle</th><th>Location</th><th>Date/Time</th><th>Severity</th><th>Status</th><th>Acknowledged</th><th>Action Taken</th>';
         records.forEach(function (a) {
             var ts = a.createdAt || a.created_at;
-            rows += '<tr><td>#' + esc(a.id) + '</td><td>' + esc((a.rider && a.rider.name) || a.reportedBy || '-') + '</td>'
-                + '<td>' + esc((a.bicycle && a.bicycle.name) || a.bicycleId || '-') + '</td>'
+            rows += '<tr><td>#' + esc(a.id) + '</td><td>' + esc((a.rider && a.rider.name) || a.riderName || a.reportedBy || '-') + '</td>'
+                + '<td>' + esc((a.bicycle && a.bicycle.name) || a.bicycleName || a.bicycleIdSnapshot || a.bicycleId || '-') + '</td>'
                 + '<td>' + esc(formatLocation(a)) + '</td>'
                 + '<td>' + (ts ? new Date(ts).toLocaleString() : '-') + '</td>'
                 + '<td>' + esc(a.severity || '-') + '</td>'

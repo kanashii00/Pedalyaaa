@@ -422,4 +422,66 @@ class AdminReportTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['summary', 'data', 'reportId']);
     }
+
+    public function test_accident_and_theft_reports_retain_incident_snapshots_after_related_records_are_deleted(): void
+    {
+        $rider = $this->makeRider(['name' => 'Historical Rider']);
+        $bike = $this->makeBicycle([
+            'name' => 'Historical Bicycle',
+            'serialNumber' => 'PED-HISTORY-001',
+        ]);
+        $rental = $this->makeRental([
+            'riderId' => $rider->id,
+            'bicycleId' => $bike->id,
+        ]);
+
+        Accident::create([
+            'bicycleId' => $bike->id,
+            'rentalId' => $rental->id,
+            'riderId' => $rider->id,
+            'type' => 'accident',
+            'severity' => 'major',
+            'status' => 'resolved',
+            'description' => 'Historical accident',
+        ]);
+        Accident::create([
+            'bicycleId' => $bike->id,
+            'rentalId' => $rental->id,
+            'riderId' => $rider->id,
+            'type' => 'theft',
+            'severity' => 'critical',
+            'status' => 'resolved',
+            'description' => 'Historical theft',
+        ]);
+
+        $bicycleId = $bike->id;
+        $riderId = $rider->id;
+        $rentalReference = $rental->rentalId;
+        $bike->delete();
+        $rider->delete();
+
+        $this->assertDatabaseCount('accidents', 2);
+        $this->actingAs($this->admin)
+            ->post(route('admin.reports.accident'), [
+                'bicycle_id' => $bicycleId,
+                'user_id' => $riderId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('data.0.bicycleName', 'Historical Bicycle')
+            ->assertJsonPath('data.0.bicycleSerial', 'PED-HISTORY-001')
+            ->assertJsonPath('data.0.riderName', 'Historical Rider')
+            ->assertJsonPath('data.0.rentalReference', $rentalReference);
+
+        $this->post(route('admin.reports.theft'), [
+            'bicycle_id' => $bicycleId,
+            'search' => 'Historical Bicycle',
+        ])
+            ->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('data.0.bicycleName', 'Historical Bicycle')
+            ->assertJsonPath('data.0.bicycleSerial', 'PED-HISTORY-001')
+            ->assertJsonPath('data.0.riderName', 'Historical Rider')
+            ->assertJsonPath('data.0.rentalReference', $rentalReference);
+    }
 }

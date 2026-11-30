@@ -187,7 +187,10 @@ class AccidentController extends Controller
         $lastKnownCoordinates = isset($gps['lastKnownLat'], $gps['lastKnownLng'])
             ? $gps['lastKnownLat'].', '.$gps['lastKnownLng']
             : null;
-        $rentalId = $incident->rentalId ? ('#' . $incident->rentalId) : ($incident->bicycle?->currentRental ? ('#' . $incident->bicycle->currentRental->id) : null);
+        $rentalId = $incident->rentalIdSnapshot ?? $incident->rentalId;
+        $rentalId = $rentalId
+            ? ('#' . $rentalId)
+            : ($incident->bicycle?->currentRental ? ('#' . $incident->bicycle->currentRental->id) : null);
 
         $mapParams = ['bike' => $incident->bicycleId];
         if ($hasGps) {
@@ -201,11 +204,12 @@ class AccidentController extends Controller
 
         return [
             'id' => $incident->id,
-            'bicycleId' => $incident->bicycleId,
-            'bicycleName' => $incident->bicycle?->name ?? ('Bicycle #' . $incident->bicycleId),
-            'serialNumber' => $incident->bicycle?->serialNumber ?? '—',
+            'bicycleId' => $incident->bicycleIdSnapshot ?? $incident->bicycleId,
+            'bicycleName' => $incident->bicycle?->name ?? $incident->bicycleName ?? ('Bicycle #' . ($incident->bicycleIdSnapshot ?? $incident->bicycleId)),
+            'serialNumber' => $incident->bicycle?->serialNumber ?? $incident->bicycleSerial ?? '—',
             'riderName' => $incident->riderDisplayName,
             'rentalId' => $rentalId,
+            'rentalReference' => $incident->rentalReference ?? $rental?->rentalId,
             'rentalStatus' => $rentalStatus,
             'accountType' => $accountType,
             'status' => $incident->status ?? 'open',
