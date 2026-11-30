@@ -6,16 +6,16 @@ use App\Models\Accident;
 use App\Models\Bicycle;
 use App\Models\MaintenanceRecord;
 use App\Models\Rental;
-use App\Models\User;
 use App\Services\ReportService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Concerns\CreatesTestData;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class ReportServiceTest extends TestCase
 {
-    use RefreshDatabase;
     use CreatesTestData;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -92,9 +92,25 @@ class ReportServiceTest extends TestCase
         $this->assertSame(1, $stats['rentals']['totalCompleted']);
         $this->assertSame(50.0, $stats['revenue']['today']);
         $this->assertSame(50.0, $stats['revenue']['total']);
+        $this->assertSame(1, $stats['monthlyRentalsData'][11]);
+        $this->assertSame(50.0, $stats['monthlyRevenueData'][11]);
+        $this->assertSame(1, $stats['weeklyData'][6]);
         $this->assertSame(1, $stats['alerts']['accidentActive']);
+        $this->assertSame(1, $stats['accidentTrendData'][11]);
         $this->assertSame(1, $stats['alerts']['maintenanceRequests']);
         $this->assertIsNumeric($stats['utilization']);
+    }
+
+    public function test_dashboard_stats_use_a_bounded_number_of_database_queries(): void
+    {
+        $queryCount = 0;
+        DB::listen(function ($query) use (&$queryCount): void {
+            $queryCount++;
+        });
+
+        $this->service->getDashboardStats();
+
+        $this->assertSame(6, $queryCount);
     }
 
     public function test_get_rental_report_filters_and_summary(): void

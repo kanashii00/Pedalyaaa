@@ -82,6 +82,16 @@ These are functional observations from one isolated local run, not production ti
 - `evidence/pt004-2vu-summary.json` and `evidence/pt004-2vu-console.txt` — doubled IoT run.
 - `k6-login.js`, `k6-iot-heartbeat.js`, `chrome-dashboard-metrics.mjs`, `prepare-login-account.php`, and `run-iot-k6.php` — reproducible test tooling.
 
+### PT-009 - server-side dashboard and live-feed optimization
+
+A read-only browser trace of the authenticated production Admin dashboard on 30 November showed repeated dashboard HTML fetches taking about 45-48 seconds, rental-feed requests taking about 8.8-10.2 seconds, and unread-count requests taking about 2.4-3.8 seconds. These are observations from one browser session, not a load test or post-change production measurements.
+
+The dashboard statistics path previously issued 72 database statements: monthly charts queried each of 12 months separately, weekly rentals queried each of seven days separately, and incident trends queried each month separately, in addition to the dashboard counters. The statistics now use six aggregate queries, verified by a query-budget test. The live feed combines its rental aggregates and bicycle counts into two queries, selects only the fields needed for pending-return events, and is verified at five database queries when there are no pending-return rows (including the lifecycle checks).
+
+The feed also previously included the current server time and the maximum bicycle update timestamp in the snapshot compared by the live-sync client. Those values changed even when the dashboard's visible rental data had not, causing unnecessary HTML fetches during polling and on telemetry-only updates. The response now omits the unused server-time field and versions bicycle changes using inventory totals and availability instead of heartbeat/update timestamps. Tests verify telemetry-only updates do not change the feed version, while inventory changes still do.
+
+Composite rental indexes were added for lifecycle lookups by status and expected-end/return-deadline time. No view, JavaScript, or other component source was modified, and no new loading UI was introduced. These code changes have not been deployed; production timing must be measured again after deployment before claiming end-to-end improvement.
+
 ## Assessment
 
 - PT-001 does **not** meet the guide's 2.5-second page-load target: LCP was 5,980 ms.
@@ -89,12 +99,13 @@ These are functional observations from one isolated local run, not production ti
 - PT-003 does **not** meet the guide's p95-under-2-second target: p95 was 10,007 ms. All 10 valid login submissions succeeded and the 0% error rate meets the no-failed-logins objective.
 - PT-004 meets the guide's loss/error criterion for this simulation: 58 of 58 doubled-load heartbeats were successful (0% HTTP error rate). Its p95 is 3,514 ms and should be monitored against any project-specific IoT latency target.
 - PT-005 remains incomplete until physical sensor-to-screen timing is observed. PT-006 is correctly N/A because there is no prediction model.
-- PT-007 confirms a large static-transfer reduction, but both measured post-change LCP values still exceed 2.5 seconds. More samples and server-side profiling are needed before attributing the remaining delay to a specific cause.
+- PT-007 confirms a large static-transfer reduction, but both measured post-change LCP values still exceed 2.5 seconds.
 - PT-008 confirms that chart/map placeholders clear and the duplicate initial unread-count request is skipped, while the 2.5-second LCP objective remains unmet.
+- PT-009 reduces dashboard and live-feed database round trips in code and removes a false-positive live-refresh trigger; it does not yet establish a production timing improvement.
 
 ## Evidence-based recommendations
 
-1. Profile the dashboard and login requests with Laravel query logging or a local profiler to identify whether database queries, view rendering, session storage, or external assets dominate the multi-second wait time. Apply query eager-loading/indexing only after that evidence identifies the bottleneck.
+1. Re-measure authenticated dashboard, live-feed, and login requests after deployment to confirm database round-trip reductions translate into lower response times. Profile the remaining slow paths before further query or cache changes.
 2. Inspect the login path's audit-log write and session regeneration under concurrent requests; preserve both security controls, but measure their database queries and add suitable indexes if the profiler identifies them as slow.
 3. Keep the image-size gains, profile the remaining dashboard requests, and defer non-critical scripts only where measurement shows they delay rendering. Re-run PT-001 in fresh browser profiles and compare LCP, not merely HTTP duration.
 4. Keep the IoT heartbeat interval and production device count configurable. Re-run both the expected-device and 2×-device tests against the deployed environment before UAT, then compare database write latency and error rate.

@@ -35,54 +35,28 @@ class ReportService
         return [Rental::STATUS_COMPLETED, Rental::STATUS_RETURNED];
     }
 
-public function getDashboardStats(): array
+    public function getDashboardStats(): array
     {
-        $today = Carbon::today();
-        $monthStart = Carbon::now()->startOfMonth();
+        $now = Carbon::now();
+        $today = $now->copy()->startOfDay();
+        $tomorrow = $today->copy()->addDay();
+        $monthStart = $now->copy()->startOfMonth();
+        $weekStart = $today->copy()->subDays(6);
 
-        $bicycles = $this->bicycleCounts();
-        $rentals = $this->rentalCounts();
+        $bicycles = $this->dashboardBicycleStats($now);
+        $rentalData = $this->dashboardRentalData($now, $today, $tomorrow, $monthStart, $weekStart);
+        $rentals = $rentalData['stats'];
         $users = $this->userCounts();
-        $battery = $this->batteryDistribution();
-
-        $todayTotal = Rental::whereDate('created_at', $today)->count();
-
-        $returnedToday = Rental::whereIn('status', $this->settledStatuses())
-            ->whereDate('updated_at', $today)
-            ->count();
-
-        $weeklyRentals = Rental::where('created_at', '>=', Carbon::now()->subDays(6)->startOfDay())->count();
-
-        $iotOnline = Bicycle::where('lastHeartbeat', '>=', now()->subMinutes(5))->count();
-        $gpsOnline = Bicycle::where('lastGpsUpdate', '>=', now()->subMinutes(5))->count();
-
-        $theftActive = Accident::where('type', 'theft')->where('acknowledged', false)->count();
-        $unacknowledgedIncidents = Accident::where('acknowledged', false)->count();
-        $activeAlerts = $theftActive + $unacknowledgedIncidents;
-
+        $incidentData = $this->dashboardIncidentData($now);
         $maintenanceRequests = MaintenanceRecord::whereIn('status', ['scheduled', 'in_progress'])->count();
-
-        $todayRevenue = Rental::whereIn('status', $this->settledStatuses())
-            ->whereDate('updated_at', $today)
-            ->sum('totalFee');
-
-        $totalRevenue = Rental::whereIn('status', $this->settledStatuses())
-            ->sum('totalFee');
-
-        $monthlyRevenue = Rental::whereIn('status', $this->settledStatuses())
-            ->where('updated_at', '>=', $monthStart)
-            ->sum('totalFee');
-
-        $monthlyRentals = Rental::where('created_at', '>=', $monthStart)->count();
-
-        $monthlyTrends = $this->monthlyTrends();
-        $weeklyTrend = $this->weeklyTrend();
-        $peakHours = $this->peakHours();
-        $incidentTrends = $this->incidentTrends();
+        $peakHours = $this->peakHours($now);
 
         $utilization = ((int) ($bicycles->total ?? 0) > 0)
             ? round(((int) ($rentals->active_count ?? 0) / (int) $bicycles->total) * 100, 1)
             : 0;
+
+        $theftActive = (int) ($incidentData['stats']->theft_active ?? 0);
+        $unacknowledgedIncidents = (int) ($incidentData['stats']->unacknowledged_count ?? 0);
 
         return [
             'bicycles' => [
@@ -94,11 +68,11 @@ public function getDashboardStats(): array
             ],
             'rentals' => [
                 'active' => (int) ($rentals->active_count ?? 0),
-                'todayTotal' => (int) $todayTotal,
+                'todayTotal' => (int) ($rentals->today_total ?? 0),
                 'totalCompleted' => (int) ($rentals->completed_count ?? 0),
                 'reserved' => (int) ($rentals->reserved_count ?? 0),
-                'returnedToday' => $returnedToday,
-                'weekly' => $weeklyRentals,
+                'returnedToday' => (int) ($rentals->returned_today ?? 0),
+                'weekly' => (int) ($rentals->weekly_total ?? 0),
             ],
             'users' => [
                 'total' => (int) ($users->total ?? 0),
@@ -106,65 +80,72 @@ public function getDashboardStats(): array
                 'pendingVerification' => (int) ($users->pending_count ?? 0),
             ],
             'devices' => [
-                'iotOnline' => $iotOnline,
-                'gpsOnline' => $gpsOnline,
+                'iotOnline' => (int) ($bicycles->iot_online ?? 0),
+                'gpsOnline' => (int) ($bicycles->gps_online ?? 0),
                 'total' => (int) ($bicycles->total ?? 0),
             ],
             'alerts' => [
                 'theftActive' => $theftActive,
                 'accidentActive' => $unacknowledgedIncidents,
-                'activeAlerts' => $activeAlerts,
+                'activeAlerts' => $theftActive + $unacknowledgedIncidents,
                 'maintenanceRequests' => $maintenanceRequests,
             ],
             'revenue' => [
-                'today' => (float) $todayRevenue,
-                'total' => (float) $totalRevenue,
-                'monthly' => (float) $monthlyRevenue,
+                'today' => (float) ($rentals->today_revenue ?? 0),
+                'total' => (float) ($rentals->total_revenue ?? 0),
+                'monthly' => (float) ($rentals->monthly_revenue ?? 0),
             ],
             'incidents' => [
                 'unacknowledged' => $unacknowledgedIncidents,
             ],
-            'monthlyRentals' => $monthlyRentals,
-            'monthlyRevenueLabels' => $monthlyTrends['monthlyRevenueLabels'],
-            'monthlyRevenueData' => $monthlyTrends['monthlyRevenueData'],
-            'monthlyRentalsLabels' => $monthlyTrends['monthlyRentalsLabels'],
-            'monthlyRentalsData' => $monthlyTrends['monthlyRentalsData'],
-            'weeklyLabels' => $weeklyTrend['weeklyLabels'],
-            'weeklyData' => $weeklyTrend['weeklyData'],
+            'monthlyRentals' => (int) ($rentals->monthly_rentals ?? 0),
+            'monthlyRevenueLabels' => $rentalData['monthlyRevenueLabels'],
+            'monthlyRevenueData' => $rentalData['monthlyRevenueData'],
+            'monthlyRentalsLabels' => $rentalData['monthlyRentalsLabels'],
+            'monthlyRentalsData' => $rentalData['monthlyRentalsData'],
+            'weeklyLabels' => $rentalData['weeklyLabels'],
+            'weeklyData' => $rentalData['weeklyData'],
             'peakLabels' => $peakHours['peakLabels'],
             'peakData' => $peakHours['peakData'],
             'battery' => [
-                'low' => (int) ($battery->low ?? 0),
-                'mid' => (int) ($battery->mid ?? 0),
-                'good' => (int) ($battery->good ?? 0),
-                'full' => (int) ($battery->full ?? 0),
+                'low' => (int) ($bicycles->battery_low ?? 0),
+                'mid' => (int) ($bicycles->battery_mid ?? 0),
+                'good' => (int) ($bicycles->battery_good ?? 0),
+                'full' => (int) ($bicycles->battery_full ?? 0),
             ],
             'utilization' => $utilization,
-            'theftTrendData' => $incidentTrends['theftTrendData'],
-            'accidentTrendData' => $incidentTrends['accidentTrendData'],
+            'theftTrendData' => $incidentData['theftTrendData'],
+            'accidentTrendData' => $incidentData['accidentTrendData'],
         ];
     }
 
-    private function bicycleCounts(): ?object
+    private function dashboardBicycleStats(Carbon $now): ?object
     {
-        $batteryLevel = DB::connection()->getQueryGrammar()->wrap('batteryLevel');
+        $grammar = DB::connection()->getQueryGrammar();
+        $status = $grammar->wrap('status');
+        $batteryLevel = $grammar->wrap('batteryLevel');
+        $lastHeartbeat = $grammar->wrap('lastHeartbeat');
+        $lastGpsUpdate = $grammar->wrap('lastGpsUpdate');
 
-        return Bicycle::selectRaw('
+        return Bicycle::query()->selectRaw("
             COUNT(*) as total,
-            SUM(CASE WHEN status = \'available\' THEN 1 ELSE 0 END) as available_count,
-            SUM(CASE WHEN status = \'rented\' THEN 1 ELSE 0 END) as rented_count,
-            SUM(CASE WHEN status = \'maintenance\' THEN 1 ELSE 0 END) as maintenance_count,
-            SUM(CASE WHEN '.$batteryLevel.' < 20 THEN 1 ELSE 0 END) as low_battery_count
-        ')->first();
-    }
-
-    private function rentalCounts(): ?object
-    {
-        return Rental::selectRaw('
-            SUM(CASE WHEN status = \'active\' THEN 1 ELSE 0 END) as active_count,
-            SUM(CASE WHEN status = \'completed\' THEN 1 ELSE 0 END) as completed_count,
-            SUM(CASE WHEN status = \'pending\' THEN 1 ELSE 0 END) as reserved_count
-        ')->first();
+            SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as available_count,
+            SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as rented_count,
+            SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as maintenance_count,
+            SUM(CASE WHEN {$batteryLevel} < 20 THEN 1 ELSE 0 END) as low_battery_count,
+            SUM(CASE WHEN {$batteryLevel} <= 20 THEN 1 ELSE 0 END) as battery_low,
+            SUM(CASE WHEN {$batteryLevel} > 20 AND {$batteryLevel} <= 50 THEN 1 ELSE 0 END) as battery_mid,
+            SUM(CASE WHEN {$batteryLevel} > 50 AND {$batteryLevel} <= 80 THEN 1 ELSE 0 END) as battery_good,
+            SUM(CASE WHEN {$batteryLevel} > 80 THEN 1 ELSE 0 END) as battery_full,
+            SUM(CASE WHEN {$lastHeartbeat} >= ? THEN 1 ELSE 0 END) as iot_online,
+            SUM(CASE WHEN {$lastGpsUpdate} >= ? THEN 1 ELSE 0 END) as gps_online
+        ", [
+            Bicycle::STATUS_AVAILABLE,
+            Bicycle::STATUS_RENTED,
+            Bicycle::STATUS_MAINTENANCE,
+            $now->copy()->subMinutes(5),
+            $now->copy()->subMinutes(5),
+        ])->first();
     }
 
     private function userCounts(): ?object
@@ -176,61 +157,105 @@ public function getDashboardStats(): array
         ')->first();
     }
 
-    private function batteryDistribution(): ?object
-    {
-        $batteryLevel = DB::connection()->getQueryGrammar()->wrap('batteryLevel');
+    private function dashboardRentalData(
+        Carbon $now,
+        Carbon $today,
+        Carbon $tomorrow,
+        Carbon $monthStart,
+        Carbon $weekStart
+    ): array {
+        $grammar = DB::connection()->getQueryGrammar();
+        $status = $grammar->wrap('status');
+        $createdAt = $grammar->wrap('created_at');
+        $updatedAt = $grammar->wrap('updated_at');
+        $totalFee = $grammar->wrap('totalFee');
+        $settledStatuses = $this->settledStatuses();
 
-        return Bicycle::selectRaw('
-            SUM(CASE WHEN '.$batteryLevel.' <= 20 THEN 1 ELSE 0 END) as low,
-            SUM(CASE WHEN '.$batteryLevel.' > 20 AND '.$batteryLevel.' <= 50 THEN 1 ELSE 0 END) as mid,
-            SUM(CASE WHEN '.$batteryLevel.' > 50 AND '.$batteryLevel.' <= 80 THEN 1 ELSE 0 END) as good,
-            SUM(CASE WHEN '.$batteryLevel.' > 80 THEN 1 ELSE 0 END) as full
-        ')->first();
-    }
+        $selects = [
+            "SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as active_count",
+            "SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as completed_count",
+            "SUM(CASE WHEN {$status} = ? THEN 1 ELSE 0 END) as reserved_count",
+            "SUM(CASE WHEN {$createdAt} >= ? AND {$createdAt} < ? THEN 1 ELSE 0 END) as today_total",
+            "SUM(CASE WHEN {$status} IN (?, ?) AND {$updatedAt} >= ? AND {$updatedAt} < ? THEN 1 ELSE 0 END) as returned_today",
+            "SUM(CASE WHEN {$createdAt} >= ? THEN 1 ELSE 0 END) as weekly_total",
+            "SUM(CASE WHEN {$status} IN (?, ?) AND {$updatedAt} >= ? AND {$updatedAt} < ? THEN {$totalFee} ELSE 0 END) as today_revenue",
+            "SUM(CASE WHEN {$status} IN (?, ?) THEN {$totalFee} ELSE 0 END) as total_revenue",
+            "SUM(CASE WHEN {$status} IN (?, ?) AND {$updatedAt} >= ? THEN {$totalFee} ELSE 0 END) as monthly_revenue",
+            "SUM(CASE WHEN {$createdAt} >= ? THEN 1 ELSE 0 END) as monthly_rentals",
+        ];
+        $bindings = [
+            Rental::STATUS_ACTIVE,
+            Rental::STATUS_COMPLETED,
+            Rental::STATUS_PENDING,
+            $today,
+            $tomorrow,
+            ...$settledStatuses,
+            $today,
+            $tomorrow,
+            $weekStart,
+            ...$settledStatuses,
+            $today,
+            $tomorrow,
+            ...$settledStatuses,
+            ...$settledStatuses,
+            $monthStart,
+            $monthStart,
+        ];
 
-    private function monthlyTrends(): array
-    {
         $monthlyRevenueLabels = [];
         $monthlyRevenueData = [];
         $monthlyRentalsLabels = [];
         $monthlyRentalsData = [];
+        $firstMonth = $monthStart->copy()->subMonths(11);
 
-        for ($i = 11; $i >= 0; $i--) {
-            $month = Carbon::now()->subMonths($i);
+        for ($i = 0; $i < 12; $i++) {
+            $month = $firstMonth->copy()->addMonths($i);
+            $nextMonth = $month->copy()->addMonth();
             $monthlyRevenueLabels[] = $month->format('M');
             $monthlyRentalsLabels[] = $month->format('M');
 
-            $monthRevenue = Rental::whereIn('status', $this->settledStatuses())
-                ->whereYear('updated_at', $month->year)
-                ->whereMonth('updated_at', $month->month)
-                ->sum('totalFee');
-            $monthlyRevenueData[] = (float) $monthRevenue;
-
-            $monthRentals = Rental::whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->count();
-            $monthlyRentalsData[] = (int) $monthRentals;
+            $selects[] = "SUM(CASE WHEN {$createdAt} >= ? AND {$createdAt} < ? THEN 1 ELSE 0 END) as chart_month_rentals_{$i}";
+            $bindings[] = $month;
+            $bindings[] = $nextMonth;
+            $selects[] = "SUM(CASE WHEN {$status} IN (?, ?) AND {$updatedAt} >= ? AND {$updatedAt} < ? THEN {$totalFee} ELSE 0 END) as chart_month_revenue_{$i}";
+            $bindings = array_merge($bindings, $settledStatuses, [$month, $nextMonth]);
         }
 
-        return compact('monthlyRevenueLabels', 'monthlyRevenueData', 'monthlyRentalsLabels', 'monthlyRentalsData');
-    }
-
-    private function weeklyTrend(): array
-    {
         $weeklyLabels = [];
         $weeklyData = [];
-        for ($i = 6; $i >= 0; $i--) {
-            $day = Carbon::today()->subDays($i);
+        for ($i = 0; $i < 7; $i++) {
+            $day = $weekStart->copy()->addDays($i);
+            $nextDay = $day->copy()->addDay();
             $weeklyLabels[] = $day->format('D');
-            $weeklyData[] = Rental::whereDate('created_at', $day->toDateString())->count();
+            $selects[] = "SUM(CASE WHEN {$createdAt} >= ? AND {$createdAt} < ? THEN 1 ELSE 0 END) as chart_week_{$i}";
+            $bindings[] = $day;
+            $bindings[] = $nextDay;
         }
 
-        return compact('weeklyLabels', 'weeklyData');
+        $stats = Rental::query()->selectRaw(implode(",\n", $selects), $bindings)->first();
+
+        for ($i = 0; $i < 12; $i++) {
+            $monthlyRentalsData[] = (int) ($stats->{'chart_month_rentals_'.$i} ?? 0);
+            $monthlyRevenueData[] = (float) ($stats->{'chart_month_revenue_'.$i} ?? 0);
+        }
+        for ($i = 0; $i < 7; $i++) {
+            $weeklyData[] = (int) ($stats->{'chart_week_'.$i} ?? 0);
+        }
+
+        return compact(
+            'stats',
+            'monthlyRevenueLabels',
+            'monthlyRevenueData',
+            'monthlyRentalsLabels',
+            'monthlyRentalsData',
+            'weeklyLabels',
+            'weeklyData',
+        );
     }
 
-    private function peakHours(): array
+    private function peakHours(Carbon $now): array
     {
-        $recentRentals = Rental::where('created_at', '>=', Carbon::now()->subDays(7))
+        $recentRentals = Rental::where('created_at', '>=', $now->copy()->subDays(7))
             ->get(['created_at']);
 
         $hourCounts = [];
@@ -249,22 +274,38 @@ public function getDashboardStats(): array
         return compact('peakLabels', 'peakData');
     }
 
-    private function incidentTrends(): array
+    private function dashboardIncidentData(Carbon $now): array
     {
+        $grammar = DB::connection()->getQueryGrammar();
+        $acknowledged = $grammar->wrap('acknowledged');
+        $createdAt = $grammar->wrap('created_at');
+        $type = $grammar->wrap('type');
+        $selects = [
+            "SUM(CASE WHEN {$acknowledged} = ? THEN 1 ELSE 0 END) as unacknowledged_count",
+            "SUM(CASE WHEN {$type} = ? AND {$acknowledged} = ? THEN 1 ELSE 0 END) as theft_active",
+        ];
+        $bindings = [false, 'theft', false];
         $theftTrendData = [];
         $accidentTrendData = [];
-        for ($i = 11; $i >= 0; $i--) {
-            $month = Carbon::now()->subMonths($i);
-            $theftTrendData[] = Accident::where('type', 'theft')
-                ->whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->count();
-            $accidentTrendData[] = Accident::whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->count();
+        $firstMonth = $now->copy()->startOfMonth()->subMonths(11);
+
+        for ($i = 0; $i < 12; $i++) {
+            $month = $firstMonth->copy()->addMonths($i);
+            $nextMonth = $month->copy()->addMonth();
+            $selects[] = "SUM(CASE WHEN {$type} = ? AND {$createdAt} >= ? AND {$createdAt} < ? THEN 1 ELSE 0 END) as theft_trend_{$i}";
+            array_push($bindings, 'theft', $month, $nextMonth);
+            $selects[] = "SUM(CASE WHEN {$createdAt} >= ? AND {$createdAt} < ? THEN 1 ELSE 0 END) as incident_trend_{$i}";
+            array_push($bindings, $month, $nextMonth);
         }
 
-        return compact('theftTrendData', 'accidentTrendData');
+        $stats = Accident::query()->selectRaw(implode(",\n", $selects), $bindings)->first();
+
+        for ($i = 0; $i < 12; $i++) {
+            $theftTrendData[] = (int) ($stats->{'theft_trend_'.$i} ?? 0);
+            $accidentTrendData[] = (int) ($stats->{'incident_trend_'.$i} ?? 0);
+        }
+
+        return compact('stats', 'theftTrendData', 'accidentTrendData');
     }
 
     public function getRentalReport(array $filters): array
@@ -532,7 +573,7 @@ public function getDashboardStats(): array
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
                 $q->where('description', 'like', "%{$search}%")
-                  ->orWhere('actionTaken', 'like', "%{$search}%");
+                    ->orWhere('actionTaken', 'like', "%{$search}%");
             });
         }
 

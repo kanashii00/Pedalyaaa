@@ -207,15 +207,44 @@ class RentalController extends Controller
     public function feed(): JsonResponse
     {
         $today = Carbon::today();
+        $tomorrow = $today->copy()->addDay();
         $settled = [Rental::STATUS_COMPLETED, Rental::STATUS_RETURNED];
+        $activeStatuses = Rental::ACTIVE_LIST_STATUSES;
+        $activeStatusPlaceholders = implode(', ', array_fill(0, count($activeStatuses), '?'));
 
-        $active = Rental::activeListCount();
-        $pendingReturns = Rental::whereIn('status', [
+        $rentalStats = Rental::query()->selectRaw('
+            MAX(updated_at) as latest_updated_at,
+            SUM(CASE WHEN status IN ('.$activeStatusPlaceholders.') THEN 1 ELSE 0 END) as active,
+            SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as processed,
+            SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_returns,
+            SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as overdue_returns,
+            SUM(CASE WHEN status = ? THEN finalFee ELSE 0 END) as fee_collected,
+            SUM(CASE WHEN status IN (?, ?) AND returnProcessedAt >= ? AND returnProcessedAt < ? THEN 1 ELSE 0 END) as confirmed_today,
+            SUM(CASE WHEN status IN (?, ?) AND updated_at >= ? AND updated_at < ? THEN totalFee ELSE 0 END) as revenue_today
+        ', [
+            ...$activeStatuses,
+            ...$settled,
             Rental::STATUS_AWAITING_RETURN,
             Rental::STATUS_OVERDUE_RETURN,
-        ])->count();
-        $processed = Rental::whereIn('status', [Rental::STATUS_RETURNED, Rental::STATUS_COMPLETED])->count();
-        $bikesAvailable = Bicycle::where('status', Bicycle::STATUS_AVAILABLE)->count();
+            Rental::STATUS_RETURNED,
+            ...$settled,
+            $today,
+            $tomorrow,
+            ...$settled,
+            $today,
+            $tomorrow,
+        ])->first();
+
+        $bicycleStats = Bicycle::query()->selectRaw('
+            COUNT(*) as total,
+            SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as available
+        ', [Bicycle::STATUS_AVAILABLE])->first();
+
+        $pendingReturns = (int) ($rentalStats->pending_returns ?? 0);
+        $processed = (int) ($rentalStats->processed ?? 0);
+        $active = (int) ($rentalStats->active ?? 0);
+        $bikesAvailable = (int) ($bicycleStats->available ?? 0);
+        $bikesTotal = (int) ($bicycleStats->total ?? 0);
 
         // Real pending-return events for the page-level toast watcher. The
         // notification broadcast is the fast path; this snapshot is the
@@ -229,7 +258,19 @@ class RentalController extends Controller
             ->orderByDesc('returnRequestedAt')
             ->orderByDesc('id')
             ->limit(25)
-            ->get()
+            ->get([
+                'id',
+                'rentalId',
+                'status',
+                'riderId',
+                'bicycleId',
+                'riderName',
+                'bicycleName',
+                'bicycleSerial',
+                'returnRequestedAt',
+                'endTime',
+                'updated_at',
+            ])
             ->map(function (Rental $rental): array {
                 $code = $rental->rentalId ?? (string) $rental->id;
                 $requestedAt = $rental->returnRequestedAt ?? $rental->endTime ?? $rental->updated_at;
@@ -251,28 +292,23 @@ class RentalController extends Controller
             'active' => $active,
             'pendingReturns' => $pendingReturns,
             'pendingReturnRequests' => $pendingReturnRequests,
-            'overdueReturns' => Rental::where('status', Rental::STATUS_OVERDUE_RETURN)->count(),
+            'overdueReturns' => (int) ($rentalStats->overdue_returns ?? 0),
             'processed' => $processed,
-            'feeCollected' => (float) Rental::where('status', Rental::STATUS_RETURNED)->sum('finalFee'),
-            'confirmedToday' => Rental::whereIn('status', [Rental::STATUS_RETURNED, Rental::STATUS_COMPLETED])
-                ->whereDate('returnProcessedAt', $today)
-                ->count(),
+            'feeCollected' => (float) ($rentalStats->fee_collected ?? 0),
+            'confirmedToday' => (int) ($rentalStats->confirmed_today ?? 0),
             'bikesAvailable' => $bikesAvailable,
-            'bikesTotal' => Bicycle::count(),
-            'revenueToday' => (float) Rental::whereIn('status', $settled)
-                ->whereDate('updated_at', $today)
-                ->sum('totalFee'),
+            'bikesTotal' => $bikesTotal,
+            'revenueToday' => (float) ($rentalStats->revenue_today ?? 0),
             // Fingerprint, not just a timestamp: two transitions landing in
             // the same second still move the version because the counters do.
             'version' => implode('|', [
-                Rental::max('updated_at'),
-                Bicycle::max('updated_at'),
+                $rentalStats->latest_updated_at,
                 $active,
                 $pendingReturns,
                 $processed,
                 $bikesAvailable,
+                $bikesTotal,
             ]),
-            'serverTime' => now()->toIso8601String(),
         ];
 
         return response()->json($payload)->withHeaders([

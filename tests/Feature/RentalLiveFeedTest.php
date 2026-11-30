@@ -8,6 +8,7 @@ use App\Models\Rental;
 use App\Models\User;
 use App\Services\RentalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Tests\Concerns\CreatesTestData;
 use Tests\TestCase;
@@ -20,8 +21,8 @@ use Tests\TestCase;
  */
 class RentalLiveFeedTest extends TestCase
 {
-    use RefreshDatabase;
     use CreatesTestData;
+    use RefreshDatabase;
 
     private function feedAs(User $user)
     {
@@ -46,6 +47,44 @@ class RentalLiveFeedTest extends TestCase
             $response->headers->get('Cache-Control', ''),
             'a cached snapshot would hide new rentals until reload'
         );
+    }
+
+    public function test_feed_snapshot_ignores_telemetry_only_bicycle_updates(): void
+    {
+        $admin = $this->makeAdmin();
+        $bike = $this->makeBicycle();
+
+        $before = $this->feedAs($admin)->assertOk();
+        $version = $before->json('version');
+
+        Bicycle::query()->whereKey($bike->id)->update([
+            'lastHeartbeat' => now(),
+            'lastGpsUpdate' => now(),
+            'updated_at' => now()->addMinute(),
+        ]);
+
+        $after = $this->feedAs($admin)->assertOk();
+
+        $this->assertSame($version, $after->json('version'));
+        $this->assertArrayNotHasKey('serverTime', $after->json());
+
+        $this->makeOutOfServiceBicycle();
+
+        $afterInventoryChange = $this->feedAs($admin)->assertOk();
+        $this->assertNotSame($version, $afterInventoryChange->json('version'));
+    }
+
+    public function test_feed_uses_a_bounded_number_of_database_queries(): void
+    {
+        $admin = $this->makeAdmin();
+        $queryCount = 0;
+        DB::listen(function ($query) use (&$queryCount): void {
+            $queryCount++;
+        });
+
+        $this->feedAs($admin)->assertOk();
+
+        $this->assertSame(5, $queryCount);
     }
 
     public function test_feed_tracks_the_rental_to_return_lifecycle(): void
