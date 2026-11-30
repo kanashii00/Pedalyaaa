@@ -145,7 +145,7 @@ class AdminSidebarBadgeTest extends TestCase
         $this->assertStringContainsString('.admin-nav__link > .admin-nav__badge.admin-nav__group-badge', $css);
     }
 
-    public function test_dashboard_charts_have_loading_states_and_load_chartjs_only_on_dashboard(): void
+    public function test_dashboard_charts_suppress_skeletons_with_shared_styles_and_load_chartjs_only_on_dashboard(): void
     {
         $admin = $this->makeAdmin();
         $dashboard = $this->actingAs($admin)
@@ -153,7 +153,10 @@ class AdminSidebarBadgeTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertSame(6, substr_count($dashboard, 'data-dashboard-chart aria-busy="true"'));
+        $this->assertSame(6, substr_count($dashboard, '<canvas id='));
+        $css = file_get_contents(public_path('css/admin.css'));
+        $this->assertStringContainsString('.admin-shell .dashboard-chart-loading { display: none !important; }', $css);
+        $this->assertStringContainsString('.admin-shell .chart-box--dashboard-loading canvas { opacity: 1 !important; }', $css);
         $this->assertStringContainsString('chart.umd.min.js', $dashboard);
         $this->assertStringContainsString('initialUnreadCount: 0', $dashboard);
 
