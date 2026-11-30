@@ -145,9 +145,30 @@
     </div>
 
     <div class="admin-table-foot">
-        <span>Showing {{ method_exists($riders, 'total') ? $riders->total() : $riders->count() }} records</span>
-        @if(method_exists($riders, 'links'))
-            {{ $riders->withQueryString()->links() }}
+        <span class="admin-table-foot__info">Showing {{ $riders->total() }} records</span>
+        @if($riders->hasPages())
+            @php($customerPages = $riders->withQueryString()->onEachSide(1))
+            <nav class="admin-pagination" aria-label="Customer list pages">
+                @if($customerPages->onFirstPage())
+                    <span class="admin-pagination__item is-disabled" aria-disabled="true" aria-label="Previous page"><i class="bi bi-chevron-left"></i> Previous</span>
+                @else
+                    <a class="admin-pagination__item" href="{{ $customerPages->previousPageUrl() }}" rel="prev" aria-label="Previous page"><i class="bi bi-chevron-left"></i> Previous</a>
+                @endif
+                @foreach($customerPages->linkCollection()->slice(1, -1) as $pageLink)
+                    @if($pageLink['url'] === null)
+                        <span class="admin-pagination__item is-disabled" aria-hidden="true">{{ $pageLink['label'] }}</span>
+                    @elseif($pageLink['active'])
+                        <span class="admin-pagination__item is-active" aria-current="page">{{ $pageLink['label'] }}</span>
+                    @else
+                        <a class="admin-pagination__item" href="{{ $pageLink['url'] }}" aria-label="Go to page {{ $pageLink['page'] }}">{{ $pageLink['label'] }}</a>
+                    @endif
+                @endforeach
+                @if($customerPages->hasMorePages())
+                    <a class="admin-pagination__item" href="{{ $customerPages->nextPageUrl() }}" rel="next" aria-label="Next page">Next <i class="bi bi-chevron-right"></i></a>
+                @else
+                    <span class="admin-pagination__item is-disabled" aria-disabled="true" aria-label="Next page">Next <i class="bi bi-chevron-right"></i></span>
+                @endif
+            </nav>
         @endif
     </div>
 </div>

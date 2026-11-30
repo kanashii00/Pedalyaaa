@@ -28,6 +28,70 @@ class AdminCustomerManagementTest extends TestCase
             ->assertOk();
     }
 
+    public function test_customer_list_paginates_and_preserves_active_filters(): void
+    {
+        $admin = $this->makeAdmin();
+
+        foreach (range(1, 45) as $number) {
+            $rider = $this->makeRider([
+                'name' => sprintf('Customer %02d', $number),
+                'email' => sprintf('customer-%02d@pedalya.test', $number),
+                'status' => User::STATUS_ACTIVE,
+                'verified' => true,
+            ]);
+            $rider->forceFill(['created_at' => now()->subSeconds($number)])->save();
+        }
+
+        $this->makeRider([
+            'name' => 'Customer Suspended',
+            'email' => 'customer-suspended@pedalya.test',
+            'status' => User::STATUS_SUSPENDED,
+            'verified' => true,
+        ]);
+        $this->makeRider([
+            'name' => 'Customer Unverified',
+            'email' => 'customer-unverified@pedalya.test',
+            'status' => User::STATUS_ACTIVE,
+            'verified' => false,
+        ]);
+
+        $filters = [
+            'search' => 'Customer',
+            'status' => User::STATUS_ACTIVE,
+            'verified' => '1',
+        ];
+
+        $firstPage = $this->actingAs($admin)
+            ->get(route('admin.riders.index', $filters))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, substr_count($firstPage, 'aria-label="Customer list pages"'));
+        $this->assertStringContainsString('Showing 45 records', $firstPage);
+        $this->assertStringContainsString('aria-current="page">1</span>', $firstPage);
+        $this->assertStringContainsString('aria-disabled="true" aria-label="Previous page"', $firstPage);
+        $this->assertStringContainsString('rel="next"', $firstPage);
+        $this->assertStringContainsString('page=2', $firstPage);
+        $this->assertStringContainsString('search=Customer', $firstPage);
+        $this->assertStringContainsString('status=active', $firstPage);
+        $this->assertStringContainsString('verified=1', $firstPage);
+        $this->assertStringContainsString('Customer 01', $firstPage);
+        $this->assertStringNotContainsString('Customer 21', $firstPage);
+        $this->assertStringNotContainsString('Customer Suspended', $firstPage);
+        $this->assertStringNotContainsString('Customer Unverified', $firstPage);
+
+        $secondPage = $this->get(route('admin.riders.index', array_merge($filters, ['page' => 2])))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, substr_count($secondPage, 'aria-label="Customer list pages"'));
+        $this->assertStringContainsString('aria-current="page">2</span>', $secondPage);
+        $this->assertStringContainsString('rel="prev"', $secondPage);
+        $this->assertStringContainsString('page=1', $secondPage);
+        $this->assertStringContainsString('Customer 21', $secondPage);
+        $this->assertStringNotContainsString('Customer 01', $secondPage);
+    }
+
     public function test_create_returns_page(): void
     {
         $admin = $this->makeAdmin();
