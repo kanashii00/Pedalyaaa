@@ -61,7 +61,10 @@ class AccidentController extends Controller
         return response()->json([
             'success' => true,
             'paginationHtml' => $incidents->hasPages()
-                ? '<div class="p-3 border-top">'.$incidents->links()->render().'</div>'
+                ? '<div class="p-3 border-top">'.view('admin.partials.pagination', [
+                    'paginator' => $incidents,
+                    'label' => 'Accident report pages',
+                ])->render().'</div>'
                 : '',
             'incidents' => $incidents->getCollection()
                 ->map(fn (Accident $incident) => $this->formatIncidentPayload($incident))

@@ -726,25 +726,7 @@
                         Showing 0 records
                     @endif
                 </span>
-                <nav class="admin-pagination" aria-label="Rental history pages">
-                    @if($historyPages->onFirstPage())
-                        <span class="admin-pagination__item is-disabled" aria-disabled="true"><i class="bi bi-chevron-left"></i> Previous</span>
-                    @else
-                        <a class="admin-pagination__item" href="{{ $historyPages->previousPageUrl() }}" rel="prev"><i class="bi bi-chevron-left"></i> Previous</a>
-                    @endif
-                    @for($page = 1; $page <= $historyPages->lastPage(); $page++)
-                        @if($page === $historyPages->currentPage())
-                            <span class="admin-pagination__item is-active" aria-current="page">{{ $page }}</span>
-                        @else
-                            <a class="admin-pagination__item" href="{{ $historyPages->url($page) }}">{{ $page }}</a>
-                        @endif
-                    @endfor
-                    @if($historyPages->hasMorePages())
-                        <a class="admin-pagination__item" href="{{ $historyPages->nextPageUrl() }}" rel="next">Next <i class="bi bi-chevron-right"></i></a>
-                    @else
-                        <span class="admin-pagination__item is-disabled" aria-disabled="true">Next <i class="bi bi-chevron-right"></i></span>
-                    @endif
-                </nav>
+                @include('admin.partials.pagination', ['paginator' => $historyPages, 'label' => 'Rental history pages', 'showSinglePage' => true])
             </div>
         @endif
     </div>

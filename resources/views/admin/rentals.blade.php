@@ -734,7 +734,7 @@
                 <i class="bi bi-list-ul me-1"></i>Showing {{ $rentals->total() }} record{{ $rentals->total() === 1 ? '' : 's' }}@if($rentals->total() !== $activeRentalCount) of {{ $activeRentalCount }} active rental{{ $activeRentalCount === 1 ? '' : 's' }}@endif
             </span>
             @if(method_exists($rentals, 'links'))
-                {{ $rentals->withQueryString()->links() }}
+                @include('admin.partials.pagination', ['paginator' => $rentals->withQueryString(), 'label' => 'Active rental pages'])
             @endif
         </div>
     </div>

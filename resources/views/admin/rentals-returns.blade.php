@@ -963,25 +963,12 @@
                         <i class="bi bi-list-ul me-1"></i>Showing 0 {{ $view === 'pending' ? 'pending returns' : 'processed returns' }}
                     @endif
                 </span>
-                <nav class="admin-pagination" aria-label="Return records pages">
-                    @if($returnPages->onFirstPage())
-                        <span class="admin-pagination__item is-disabled" aria-disabled="true" aria-label="Previous page"><i class="bi bi-chevron-left"></i><span class="rv-page-text">Previous</span></span>
-                    @else
-                        <a class="admin-pagination__item" href="{{ $returnPages->previousPageUrl() }}" rel="prev" aria-label="Previous page"><i class="bi bi-chevron-left"></i><span class="rv-page-text">Previous</span></a>
-                    @endif
-                    @for($page = 1; $page <= $returnPages->lastPage(); $page++)
-                        @if($page === $returnPages->currentPage())
-                            <span class="admin-pagination__item is-active" aria-current="page">{{ $page }}</span>
-                        @else
-                            <a class="admin-pagination__item" href="{{ $returnPages->url($page) }}" aria-label="Go to page {{ $page }}">{{ $page }}</a>
-                        @endif
-                    @endfor
-                    @if($returnPages->hasMorePages())
-                        <a class="admin-pagination__item" href="{{ $returnPages->nextPageUrl() }}" rel="next" aria-label="Next page"><span class="rv-page-text">Next</span><i class="bi bi-chevron-right"></i></a>
-                    @else
-                        <span class="admin-pagination__item is-disabled" aria-disabled="true" aria-label="Next page"><span class="rv-page-text">Next</span><i class="bi bi-chevron-right"></i></span>
-                    @endif
-                </nav>
+                @include('admin.partials.pagination', [
+                    'paginator' => $returnPages,
+                    'label' => 'Return records pages',
+                    'showSinglePage' => true,
+                    'hideDirectionTextAtMobile' => true,
+                ])
             </div>
         @endif
     </div>

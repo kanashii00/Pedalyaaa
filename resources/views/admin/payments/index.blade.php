@@ -242,7 +242,7 @@
 
     <div class="admin-table-foot">
         <div>{{ $payments->total() }} payments</div>
-        {{ $payments->links() }}
+        @include('admin.partials.pagination', ['paginator' => $payments, 'label' => 'Payment pages'])
     </div>
 </x-admin.card>
 @endsection

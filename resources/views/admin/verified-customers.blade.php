@@ -127,7 +127,7 @@
     <div class="admin-table-foot">
         <span>Showing {{ method_exists($riders, 'total') ? $riders->total() : $riders->count() }} verified customers</span>
         @if(method_exists($riders, 'links'))
-            {{ $riders->withQueryString()->links() }}
+            @include('admin.partials.pagination', ['paginator' => $riders->withQueryString(), 'label' => 'Verified customer pages'])
         @endif
     </div>
 </div>

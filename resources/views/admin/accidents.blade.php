@@ -371,7 +371,7 @@
     <div id="accidentReportsPagination">
         @if($incidents->hasPages())
             <div class="p-3 border-top">
-                {{ $incidents->links() }}
+                @include('admin.partials.pagination', ['paginator' => $incidents, 'label' => 'Accident report pages'])
             </div>
         @endif
     </div>

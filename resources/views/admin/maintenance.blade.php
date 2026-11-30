@@ -234,7 +234,7 @@
     @if(method_exists($activeMaintenance, 'links'))
     <div class="admin-table-foot">
         <span>Showing {{ $activeMaintenance->total() }} active records</span>
-        {{ $activeMaintenance->withQueryString()->links() }}
+        @include('admin.partials.pagination', ['paginator' => $activeMaintenance->withQueryString(), 'label' => 'Active maintenance pages'])
     </div>
     @endif
 </div>
@@ -356,7 +356,7 @@
     @if(method_exists($maintenanceHistory, 'links'))
     <div class="admin-table-foot">
         <span>{{ $maintenanceHistory->total() }} history records</span>
-        {{ $maintenanceHistory->withQueryString()->links() }}
+        @include('admin.partials.pagination', ['paginator' => $maintenanceHistory->withQueryString(), 'label' => 'Maintenance history pages'])
     </div>
     @endif
 </div>

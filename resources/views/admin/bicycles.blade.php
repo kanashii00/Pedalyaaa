@@ -576,7 +576,7 @@
     <div class="admin-table-foot">
         <span>Showing {{ method_exists($bicycles, 'total') ? $bicycles->total() : $bicycles->count() }} records</span>
         @if(method_exists($bicycles, 'links'))
-            {{ $bicycles->withQueryString()->links() }}
+            @include('admin.partials.pagination', ['paginator' => $bicycles->withQueryString(), 'label' => 'Bicycle pages'])
         @endif
     </div>
 </div>

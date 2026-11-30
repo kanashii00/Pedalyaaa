@@ -702,7 +702,7 @@
 
         @if(method_exists($alerts, 'links'))
             <div class="admin-table-foot">
-                {{ $alerts->withQueryString()->links() }}
+                @include('admin.partials.pagination', ['paginator' => $alerts->withQueryString(), 'label' => 'Theft alert pages'])
             </div>
         @endif
     </div>

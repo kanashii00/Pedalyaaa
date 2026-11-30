@@ -100,6 +100,42 @@ class AdminAccidentManagementTest extends TestCase
             ->assertSee('window.setInterval(pollAccidentFeed, 3000)', false);
     }
 
+    public function test_live_accident_feed_uses_admin_pagination_for_multiple_pages(): void
+    {
+        $this->adminAuth();
+        $bike = $this->makeBicycle(['name' => 'Paged Feed Bicycle', 'serialNumber' => 'PAGED-01']);
+
+        foreach (range(1, 21) as $number) {
+            Accident::create([
+                'bicycleId' => $bike->id,
+                'type' => 'accident',
+                'severity' => 'moderate',
+                'description' => 'Paged incident '.$number,
+                'acknowledged' => false,
+            ]);
+        }
+
+        $firstPage = $this->getJson(route('admin.accidents.live'))
+            ->assertOk()
+            ->assertJsonPath('currentPage', 1)
+            ->assertJsonPath('lastPage', 2)
+            ->assertJsonPath('total', 21);
+        $firstPageHtml = $firstPage->json('paginationHtml');
+
+        $this->assertSame(1, substr_count($firstPageHtml, '<nav '));
+        $this->assertStringContainsString('admin-pagination', $firstPageHtml);
+        $this->assertStringContainsString('page=2', $firstPageHtml);
+
+        $secondPage = $this->getJson(route('admin.accidents.live', ['page' => 2]))
+            ->assertOk()
+            ->assertJsonPath('currentPage', 2);
+        $secondPageHtml = $secondPage->json('paginationHtml');
+
+        $this->assertSame(1, substr_count($secondPageHtml, '<nav '));
+        $this->assertStringContainsString('aria-current="page">2</span>', $secondPageHtml);
+        $this->assertStringContainsString('rel="prev"', $secondPageHtml);
+    }
+
     public function test_accident_details_modal_renders_all_required_incident_data(): void
     {
         $this->adminAuth();

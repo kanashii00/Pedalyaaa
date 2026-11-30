@@ -150,7 +150,7 @@
     <div class="admin-table-foot">
         <span>Showing {{ method_exists($riders, 'total') ? $riders->total() : $riders->count() }} blacklisted customers</span>
         @if(method_exists($riders, 'links'))
-            {{ $riders->withQueryString()->links() }}
+            @include('admin.partials.pagination', ['paginator' => $riders->withQueryString(), 'label' => 'Blacklisted customer pages'])
         @endif
     </div>
 </div>

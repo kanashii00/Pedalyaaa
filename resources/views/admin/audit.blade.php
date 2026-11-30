@@ -419,25 +419,7 @@
                     Showing 0 records
                 @endif
             </span>
-            <nav class="admin-pagination" aria-label="Audit log pages">
-                @if($logs->onFirstPage())
-                    <span class="admin-pagination__item is-disabled" aria-disabled="true"><i class="bi bi-chevron-left"></i> Previous</span>
-                @else
-                    <a class="admin-pagination__item" href="{{ $logs->previousPageUrl() }}" rel="prev"><i class="bi bi-chevron-left"></i> Previous</a>
-                @endif
-                @for($page = 1; $page <= $logs->lastPage(); $page++)
-                    @if($page === $logs->currentPage())
-                        <span class="admin-pagination__item is-active" aria-current="page">{{ $page }}</span>
-                    @else
-                        <a class="admin-pagination__item" href="{{ $logs->url($page) }}">{{ $page }}</a>
-                    @endif
-                @endfor
-                @if($logs->hasMorePages())
-                    <a class="admin-pagination__item" href="{{ $logs->nextPageUrl() }}" rel="next">Next <i class="bi bi-chevron-right"></i></a>
-                @else
-                    <span class="admin-pagination__item is-disabled" aria-disabled="true">Next <i class="bi bi-chevron-right"></i></span>
-                @endif
-            </nav>
+            @include('admin.partials.pagination', ['paginator' => $logs, 'label' => 'Audit log pages', 'showSinglePage' => true])
         </div>
     @endif
 </div>
