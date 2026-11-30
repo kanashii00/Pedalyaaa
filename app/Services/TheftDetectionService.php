@@ -657,6 +657,14 @@ class TheftDetectionService
             return;
         }
 
+        if ($this->isMoving($bicycle)) {
+            Log::info('[TheftDetection] Lock deferred because bicycle is moving', [
+                'bicycleId' => $bicycle->id,
+                'reason' => 'geofence_breach',
+            ]);
+            return;
+        }
+
         try {
             app(IoTService::class)->sendCommand($bicycle->id, 'lock', ['reason' => 'geofence_breach']);
         } catch (\Throwable $e) {
@@ -664,6 +672,34 @@ class TheftDetectionService
         }
 
         $bicycle->update(['lockStatus' => Bicycle::LOCK_LOCKED]);
+    }
+
+    /**
+     * Do not actuate a physical lock while the wheel is moving. A theft alert
+     * remains active and is re-evaluated on later GPS/telemetry updates; the
+     * lock is sent once the bicycle is stationary.
+     */
+    private function isMoving(Bicycle $bicycle): bool
+    {
+        $bicycle->loadMissing(['latestSpeedTelemetry', 'latestGpsLog']);
+
+        $speedTelemetry = $bicycle->latestSpeedTelemetry;
+        if ($speedTelemetry) {
+            if ($speedTelemetry->movementStatus === 'moving'
+                || $speedTelemetry->speedSensorStatus === 'active') {
+                return true;
+            }
+
+            if ($speedTelemetry->speedKmh !== null
+                && (float) $speedTelemetry->speedKmh > 1.0) {
+                return true;
+            }
+        }
+
+        $gpsLog = $bicycle->latestGpsLog;
+        return $gpsLog !== null
+            && $gpsLog->speed !== null
+            && (float) $gpsLog->speed > 3.0;
     }
 
     private function adminIds(): array

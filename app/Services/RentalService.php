@@ -11,6 +11,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class RentalService
 {
@@ -235,7 +236,7 @@ protected MaintenanceService $maintenanceService;
             ->copy()
             ->addMinutes($durationMinutes);
 
-        $rental = Rental::create([
+        $rentalAttributes = [
             'rentalId' => $this->generateRentalId(),
             'rentalRequestKey' => $rentalRequestKey,
 
@@ -258,7 +259,6 @@ protected MaintenanceService $maintenanceService;
             'status' => $isGcash ? 'pending' : 'active',
 
             'ratePerHour' => $ratePerHour,
-            'ratePerBlock' => $ratePerBlock,
             'totalFee' => $totalFee,
 
             'durationMinutes' => $durationMinutes,
@@ -270,7 +270,13 @@ protected MaintenanceService $maintenanceService;
             'paymentStatus' => $isGcash
                 ? 'pending_verification'
                 : 'paid',
-        ]);
+        ];
+
+        if (Schema::hasColumn('rentals', 'ratePerBlock')) {
+            $rentalAttributes['ratePerBlock'] = $ratePerBlock;
+        }
+
+        $rental = Rental::create($rentalAttributes);
 
         if (!$isGcash) {
             $bicycle->update([
@@ -2085,7 +2091,7 @@ protected MaintenanceService $maintenanceService;
             : (float) $payment->totalAmount;
         $rider = User::find($payment->userId);
 
-        $rental = Rental::create([
+        $rentalAttributes = [
             'rentalId' => $this->generateRentalId(),
             'bicycleId' => $payment->bicycleId,
             'bicycleName' => optional(Bicycle::find($payment->bicycleId))->name,
@@ -2099,14 +2105,19 @@ protected MaintenanceService $maintenanceService;
             'ratePerHour' => $ratePerBlock !== null
                 ? $ratePerBlock * (60 / self::RENTAL_BLOCK_MINUTES)
                 : ($durationHours > 0 ? round($rentalAmount / $durationHours, 2) : $rentalAmount),
-            'ratePerBlock' => $ratePerBlock,
             'totalFee' => $rentalAmount,
             'chargedHours' => (int) ceil($durationMinutes / 60),
             'durationMinutes' => $durationMinutes,
             'durationFormatted' => $this->formatDuration($durationMinutes),
             'paymentStatus' => 'paid',
             'paymentMethod' => 'gcash',
-        ]);
+        ];
+
+        if (Schema::hasColumn('rentals', 'ratePerBlock')) {
+            $rentalAttributes['ratePerBlock'] = $ratePerBlock;
+        }
+
+        $rental = Rental::create($rentalAttributes);
 
         $payment->update([
             'rentalId' => $rental->id,

@@ -177,7 +177,14 @@ class RentController extends Controller
 
             return back()->withErrors(['bicycleId' => $e->getMessage()]);
         } catch (\Throwable $e) {
-            Log::error('Rider failed to start rental', ['error' => $e->getMessage()]);
+            Log::error('Rider failed to start rental', [
+                'error' => $e->getMessage(),
+                'exception' => get_class($e),
+                'requestKey' => $request->input('rentalRequestKey'),
+                'bicycleId' => $request->input('bicycleId'),
+                'durationMinutes' => $request->input('durationMinutes'),
+                'trace' => $e->getTraceAsString(),
+            ]);
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'Unable to start the rental. Please try again.'], 500);
             }

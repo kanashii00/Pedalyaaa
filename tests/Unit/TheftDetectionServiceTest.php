@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\Accident;
 use App\Models\Bicycle;
+use App\Models\DeviceStatus;
 use App\Models\Geofence;
 use App\Models\GeofenceBreach;
 use App\Models\SystemSetting;
@@ -275,6 +276,35 @@ class TheftDetectionServiceTest extends TestCase
         $bike = $this->makeBicycle(['status' => Bicycle::STATUS_RENTED, 'lockStatus' => Bicycle::LOCK_UNLOCKED]);
 
         SystemSetting::create(['key' => 'auto_lock_on_theft', 'value' => 'false']);
+
+        $method = new \ReflectionMethod(TheftDetectionService::class, 'autoLockOnTheft');
+        $method->invoke($this->service, $bike);
+
+        $bike->refresh();
+        $this->assertSame(Bicycle::LOCK_UNLOCKED, $bike->lockStatus);
+    }
+
+    public function test_auto_lock_is_deferred_while_bicycle_is_moving(): void
+    {
+        $bike = $this->makeBicycle([
+            'status' => Bicycle::STATUS_RENTED,
+            'lockStatus' => Bicycle::LOCK_UNLOCKED,
+        ]);
+
+        SystemSetting::create(['key' => 'auto_lock_on_theft', 'value' => 'true']);
+
+        DeviceStatus::create([
+            'bicycleId' => $bike->id,
+            'type' => 'gps',
+            'movementStatus' => 'moving',
+            'speedSensorStatus' => 'active',
+            'speedKmh' => 12.50,
+            'eventTimestamp' => now(),
+        ]);
+
+        $iotMock = Mockery::mock(IoTService::class);
+        $iotMock->shouldNotReceive('sendCommand');
+        $this->app->instance(IoTService::class, $iotMock);
 
         $method = new \ReflectionMethod(TheftDetectionService::class, 'autoLockOnTheft');
         $method->invoke($this->service, $bike);
