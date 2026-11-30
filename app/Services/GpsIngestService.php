@@ -8,6 +8,9 @@ use App\Models\Accident;
 use App\Models\Bicycle;
 use App\Models\DeviceStatus;
 use App\Models\GpsLog;
+use Carbon\Carbon;
+use DateTimeInterface;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Single place where a live GPS fix becomes a stored position.
@@ -33,6 +36,18 @@ class GpsIngestService
      */
     public const FIX_FRESH_SECONDS = 60;
 
+    public static function hasFreshFix(?DateTimeInterface $timestamp): bool
+    {
+        if ($timestamp === null) {
+            return false;
+        }
+
+        $now = now()->getTimestamp();
+        $fixTime = $timestamp->getTimestamp();
+
+        return $fixTime <= $now && $fixTime >= $now - self::FIX_FRESH_SECONDS;
+    }
+
     public function __construct(
         private GeofenceService $geofenceService,
         private TheftDetectionService $theftDetectionService
@@ -54,6 +69,13 @@ class GpsIngestService
     {
         $lat = (float) $data['lat'];
         $lng = (float) $data['lng'];
+        $gpsTimestamp = isset($data['timestamp']) ? Carbon::parse($data['timestamp']) : now();
+
+        if (! self::hasFreshFix($gpsTimestamp)) {
+            throw ValidationException::withMessages([
+                'timestamp' => 'The GPS fix is stale or in the future. Submit a current fix.',
+            ]);
+        }
 
         $gpsLog = GpsLog::create([
             'bicycleId' => $bicycle->id,
@@ -66,7 +88,7 @@ class GpsIngestService
             'hdop' => $data['hdop'] ?? null,
             'satellites' => $data['satellites'] ?? null,
             'batteryLevel' => $data['battery'] ?? null,
-            'timestamp' => $data['timestamp'] ?? now(),
+            'timestamp' => $gpsTimestamp,
             // Recorded as coming from the on-board module so an operator can
             // tell a real NEO-6M fix apart from any other writer of this table.
             'source' => 'gps',
@@ -86,7 +108,12 @@ class GpsIngestService
             'lastGpsUpdate' => now(),
         ]);
 
-        $geofence = $this->applyGeofenceConsequences($bicycle, $lat, $lng);
+        $geofence = $this->applyGeofenceConsequences(
+            $bicycle,
+            $lat,
+            $lng,
+            isset($data['accuracy']) ? (float) $data['accuracy'] : null
+        );
 
         event(new GpsUpdate(
             $bicycle,
@@ -124,7 +151,12 @@ class GpsIngestService
      * Evaluate a fresh fix against the saved zone and keep the theft alert,
      * the warning log and the admin broadcast in step with it.
      */
-    private function applyGeofenceConsequences(Bicycle $bicycle, float $lat, float $lng): ?array
+    private function applyGeofenceConsequences(
+        Bicycle $bicycle,
+        float $lat,
+        float $lng,
+        ?float $accuracy
+    ): ?array
     {
         $config = $this->geofenceService->getConfig();
         $result = $this->geofenceService->checkPoint($lat, $lng, $config);
@@ -148,6 +180,12 @@ class GpsIngestService
             // keep the record for history.
             $this->theftDetectionService->resolveAlertOnReturn($bicycle);
 
+            return $result;
+        }
+
+        // A reported accuracy radius that contains the boundary crossing is
+        // not strong enough evidence to create or resolve a security incident.
+        if (! $this->theftDetectionService->isReliableOutsideFix($result, $accuracy)) {
             return $result;
         }
 

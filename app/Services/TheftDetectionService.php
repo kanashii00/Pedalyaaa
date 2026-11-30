@@ -9,6 +9,7 @@ use App\Models\GeofenceBreach;
 use App\Models\Rental;
 use App\Models\SystemSetting;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -86,6 +87,23 @@ class TheftDetectionService
             'distance' => $distanceToBoundary,
             'alert' => $resolved,
         ];
+    }
+
+    /**
+     * Ignore an apparent breach when the device's reported accuracy still
+     * overlaps the configured boundary.
+     */
+    public function isReliableOutsideFix(array $geofenceResult, ?float $accuracy): bool
+    {
+        if (($geofenceResult['inside'] ?? false) === true) {
+            return false;
+        }
+
+        if ($accuracy === null) {
+            return true;
+        }
+
+        return (float) ($geofenceResult['distanceOutside'] ?? 0) > max(0, $accuracy);
     }
 
     /**
@@ -226,13 +244,17 @@ class TheftDetectionService
         float $lng,
         ?float $distanceOutside,
         array $geofenceResult
-    ): Accident {
+    ): ?Accident {
         // Reuse currently active (open or investigating) theft alert for this bicycle
         $alert = $this->currentActiveAlert($bicycle);
 
         if (! $alert) {
+            if (! $this->canOpenAfterLastResolution($bicycle)) {
+                return null;
+            }
+
             $severity = $this->evaluateSeverity($bicycle, $lat, $lng, $distanceOutside, $geofenceResult);
-            $riderInfo = $this->resolveRiderDetails($bicycle);
+            $riderInfo = $this->resolveRiderDetails($bicycle, $this->resolveActiveRental($bicycle));
 
             Log::debug('[TheftDetection] CREATING theft alert', [
                 'bicycleId' => $bicycle->id,
@@ -297,6 +319,7 @@ class TheftDetectionService
             // Update the existing active alert with latest live position without sending duplicate notifications
             $distanceFormatted = round((float) ($distanceOutside ?? 0), 1);
             $newSeverity = $this->evaluateSeverity($bicycle, $lat, $lng, $distanceOutside, $geofenceResult);
+            $activeRental = $this->resolveActiveRental($bicycle);
 
             $updates = [
                 'gpsLocation' => ['lat' => $lat, 'lng' => $lng],
@@ -305,6 +328,12 @@ class TheftDetectionService
                 'description' => "Bicycle remains outside the riding zone ({$distanceFormatted}m outside boundary).",
                 'updated_at' => now(),
             ];
+            if ($activeRental) {
+                $riderInfo = $this->resolveRiderDetails($bicycle, $activeRental);
+                $updates['rentalId'] = $riderInfo['rentalId'];
+                $updates['riderId'] = $riderInfo['riderId'];
+                $updates['riderName'] = $riderInfo['riderName'];
+            }
 
             // If severity escalated to critical and alert was warning, escalate
             if ($newSeverity === self::SEVERITY_CRITICAL && $alert->severity !== self::SEVERITY_CRITICAL) {
@@ -329,8 +358,7 @@ class TheftDetectionService
     }
 
     /**
-     * Reconcile a map bicycle that is currently outside the geofence so that it
-     * ALWAYS has a single active, database-backed theft alert.
+     * Reconcile a fresh, reliable outside fix into the single active incident.
      */
     public function ensureActiveAlertForOutside(
         Bicycle $bicycle,
@@ -338,10 +366,21 @@ class TheftDetectionService
         float $lng,
         ?float $distanceOutside,
         array $geofenceResult
-    ): Accident {
+    ): ?Accident {
+        if (
+            ! GpsIngestService::hasFreshFix($bicycle->lastGpsUpdate)
+            || ! $this->isReliableOutsideFix($geofenceResult, $this->accuracyForCurrentPosition($bicycle))
+        ) {
+            return null;
+        }
+
         $alert = $this->currentActiveAlert($bicycle);
 
         if (! $alert) {
+            if (! $this->canOpenAfterLastResolution($bicycle)) {
+                return null;
+            }
+
             Log::debug('[TheftDetection] RECONCILE creating missing open alert', [
                 'bicycleId' => $bicycle->id,
                 'lat' => $lat,
@@ -352,7 +391,7 @@ class TheftDetectionService
             ]);
 
             $severity = $this->evaluateSeverity($bicycle, $lat, $lng, $distanceOutside, $geofenceResult);
-            $riderInfo = $this->resolveRiderDetails($bicycle);
+            $riderInfo = $this->resolveRiderDetails($bicycle, $this->resolveActiveRental($bicycle));
             $alert = $this->createAlertRow($bicycle, $lat, $lng, $distanceOutside, $severity, $geofenceResult, $riderInfo);
         } else {
             $alert->update([
@@ -417,6 +456,8 @@ class TheftDetectionService
         $alert = $this->currentActiveAlert($bicycle);
 
         if (! $alert) {
+            $this->markGeofenceReentryAfterResolution($bicycle);
+
             return null;
         }
 
@@ -531,11 +572,81 @@ class TheftDetectionService
             ]);
         } else {
             $breach->update([
+                'geofenceId' => $geofenceId,
                 'lat' => $lat,
                 'lng' => $lng,
                 'distance' => $distanceOutside,
             ]);
         }
+    }
+
+    /**
+     * A manual resolution while the bicycle remains outside must not reopen an
+     * incident on every GPS report. A fresh inside fix rearms the next breach.
+     */
+    private function canOpenAfterLastResolution(Bicycle $bicycle): bool
+    {
+        $latest = Accident::where('bicycleId', $bicycle->id)
+            ->where('type', self::TYPE_THEFT)
+            ->latest('id')
+            ->first();
+
+        if (! $latest || ! in_array($latest->status, [self::STATUS_RESOLVED, self::STATUS_FALSE_ALARM], true)) {
+            return true;
+        }
+
+        if (! $latest->resolvedAt) {
+            return false;
+        }
+
+        $reenteredAt = data_get($latest->sensorContext, 'geofence.reenteredAt');
+
+        return $reenteredAt !== null
+            && Carbon::parse($reenteredAt)->greaterThanOrEqualTo($latest->resolvedAt);
+    }
+
+    private function markGeofenceReentryAfterResolution(Bicycle $bicycle): void
+    {
+        $latest = Accident::where('bicycleId', $bicycle->id)
+            ->where('type', self::TYPE_THEFT)
+            ->latest('id')
+            ->first();
+
+        if (
+            ! $latest
+            || ! in_array($latest->status, [self::STATUS_RESOLVED, self::STATUS_FALSE_ALARM], true)
+            || ! $latest->resolvedAt
+        ) {
+            return;
+        }
+
+        $sensorContext = $latest->sensorContext ?? [];
+        $geofenceContext = $sensorContext['geofence'] ?? [];
+        $reenteredAt = $geofenceContext['reenteredAt'] ?? null;
+
+        if ($reenteredAt !== null && Carbon::parse($reenteredAt)->greaterThanOrEqualTo($latest->resolvedAt)) {
+            return;
+        }
+
+        $sensorContext['geofence'] = array_merge($geofenceContext, [
+            'reenteredAt' => now()->format('Y-m-d H:i:s.uP'),
+        ]);
+        $latest->update(['sensorContext' => $sensorContext]);
+    }
+
+    private function accuracyForCurrentPosition(Bicycle $bicycle): ?float
+    {
+        $gpsLog = $bicycle->latestGpsLog;
+
+        if (
+            ! $gpsLog
+            || (float) $gpsLog->lat !== (float) $bicycle->currentLat
+            || (float) $gpsLog->lng !== (float) $bicycle->currentLng
+        ) {
+            return null;
+        }
+
+        return $gpsLog->accuracy !== null ? (float) $gpsLog->accuracy : null;
     }
 
     private function autoLockOnTheft(Bicycle $bicycle): void

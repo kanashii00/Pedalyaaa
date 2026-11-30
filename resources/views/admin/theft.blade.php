@@ -924,8 +924,11 @@
         'rental' => $b->currentRental ? ('#' . ($b->currentRental->rentalId ?? $b->currentRental->id)) : null,
         'lat' => $b->currentLat !== null ? (float) $b->currentLat : null,
         'lng' => $b->currentLng !== null ? (float) $b->currentLng : null,
-        'gps_status' => $b->latestGpsLog ? ($b->latestGpsLog->latitude && $b->latestGpsLog->longitude ? 'fix' : 'last_known') : 'unavailable',
-        'last_gps_update' => $b->lastGpsUpdate?->toISOString() ?? $b->latestGpsLog?->recordedAt?->toISOString(),
+        'gps_status' => \App\Services\GpsIngestService::hasFreshFix($b->lastGpsUpdate)
+            ? 'fix'
+            : ($b->currentLat !== null && $b->currentLng !== null ? 'last_known' : 'unavailable'),
+        'last_gps_update' => $b->lastGpsUpdate?->toISOString() ?? $b->latestGpsLog?->timestamp?->toISOString(),
+        'gps_accuracy' => $b->latestGpsLog?->accuracy,
         'status' => $b->status,
         'battery' => $b->batteryLevel,
         'lockStatus' => $b->lockStatus,
@@ -935,7 +938,7 @@
     ])->values()->toJson() !!};
     var alertBicycles = {!! json_encode($openTheftAlerts) !!};
     var liveUrl = {!! json_encode(route('admin.theft-alerts.live')) !!};
-    var POLL_MS = 30000;
+    var POLL_MS = 15000;
     var currentModalIncidentId = null;
     var pendingActionType = null;
 
@@ -1757,11 +1760,6 @@
         legendCounts: true,
         onAlertsChange: renderList
     });
-
-    // Initial fetch
-    fetch(liveUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(renderList).catch(function () {});
 
     // Auto-open or focus if query parameter ?incident=... present
     @if(isset($selectedIncident) && $selectedIncident)

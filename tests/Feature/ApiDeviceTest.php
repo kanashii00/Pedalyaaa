@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Bicycle;
 use App\Models\DeviceCommand;
+use App\Models\Geofence;
 use App\Models\GpsLog;
 use App\Models\Accident;
 use App\Models\MaintenanceRecord;
@@ -121,9 +122,11 @@ class ApiDeviceTest extends TestCase
             ->assertJsonValidationErrors('speedKmh');
     }
 
-    public function test_heartbeat_with_coordinates_updates_live_position(): void
+    public function test_heartbeat_cached_coordinates_do_not_refresh_gps_or_trigger_detection(): void
     {
         $bike = $this->makeBicycle();
+        $lastKnownLat = (float) $bike->currentLat;
+        $lastKnownLng = (float) $bike->currentLng;
 
         $this->postJson('/api/iot/heartbeat', [
             'bicycle_id' => $bike->id,
@@ -135,9 +138,10 @@ class ApiDeviceTest extends TestCase
         ], $this->deviceHeaders())->assertOk();
 
         $bike->refresh();
-        $this->assertEquals(14.6123456, (float) $bike->currentLat);
-        $this->assertEquals(120.9876543, (float) $bike->currentLng);
-        $this->assertNotNull($bike->lastGpsUpdate);
+        $this->assertSame($lastKnownLat, (float) $bike->currentLat);
+        $this->assertSame($lastKnownLng, (float) $bike->currentLng);
+        $this->assertNull($bike->lastGpsUpdate);
+        $this->assertDatabaseCount('accidents', 0);
     }
 
     public function test_admin_monitoring_page_handles_heartbeat_only_position(): void
@@ -349,14 +353,64 @@ class ApiDeviceTest extends TestCase
     public function test_geofence_alert_processes(): void
     {
         $bike = $this->makeBicycle();
+        Geofence::create([
+            'name' => 'Test Zone',
+            'centerLat' => 7.0990,
+            'centerLng' => 125.6470,
+            'radius' => 500,
+            'shapeType' => 'circle',
+            'isActive' => true,
+            'alertEnabled' => true,
+        ]);
+        $bike->update([
+            'currentLat' => 7.1100,
+            'currentLng' => 125.6470,
+            'lastGpsUpdate' => now(),
+        ]);
 
         $this->postJson('/api/iot/geofence-alert', [
             'bicycle_id' => $bike->id,
             'device_id' => 'ESP-001',
-            'lat' => 14.6,
-            'lng' => 120.99,
-            'distance' => 50,
-        ], $this->deviceHeaders())->assertOk();
+            'lat' => 7.0990,
+            'lng' => 125.6470,
+            'distance' => 0,
+        ], $this->deviceHeaders())
+            ->assertOk()
+            ->assertJsonPath('result.status', 'logged');
+
+        $incident = Accident::where('bicycleId', $bike->id)->where('type', 'theft')->firstOrFail();
+        $this->assertSame(7.11, (float) $incident->gpsLocation['lat']);
+    }
+
+    public function test_geofence_alert_cannot_create_an_incident_from_an_unverified_client_position(): void
+    {
+        $bike = $this->makeBicycle();
+        Geofence::create([
+            'name' => 'Test Zone',
+            'centerLat' => 7.0990,
+            'centerLng' => 125.6470,
+            'radius' => 500,
+            'shapeType' => 'circle',
+            'isActive' => true,
+            'alertEnabled' => true,
+        ]);
+        $bike->update([
+            'currentLat' => 7.0990,
+            'currentLng' => 125.6470,
+            'lastGpsUpdate' => now(),
+        ]);
+
+        $this->postJson('/api/iot/geofence-alert', [
+            'bicycle_id' => $bike->id,
+            'device_id' => 'ESP-001',
+            'lat' => 7.1100,
+            'lng' => 125.6470,
+            'distance' => 1000,
+        ], $this->deviceHeaders())
+            ->assertOk()
+            ->assertJsonPath('result.status', 'ignored');
+
+        $this->assertDatabaseCount('accidents', 0);
     }
 
     public function test_device_bicycle_status_returns_commands(): void

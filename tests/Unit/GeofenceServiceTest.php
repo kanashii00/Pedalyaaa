@@ -32,7 +32,7 @@ class GeofenceServiceTest extends TestCase
 
     public function test_get_config_returns_active_geofence(): void
     {
-        Geofence::create([
+        $geofence = Geofence::create([
             'name' => 'Campus Zone',
             'centerLat' => 14.6,
             'centerLng' => 120.99,
@@ -92,7 +92,7 @@ class GeofenceServiceTest extends TestCase
 
     public function test_check_point_in_geofence_delegates_to_config(): void
     {
-        Geofence::create([
+        $geofence = Geofence::create([
             'name' => 'Campus Zone',
             'centerLat' => 14.6,
             'centerLng' => 120.99,
@@ -103,6 +103,7 @@ class GeofenceServiceTest extends TestCase
         $result = $this->service->checkPointInGeofence(14.6, 120.99);
 
         $this->assertTrue($result['inside']);
+        $this->assertSame($geofence->id, $result['id']);
     }
 
     public function test_calculate_distance_to_boundary(): void

@@ -153,6 +153,7 @@ class TheftDetectionServiceTest extends TestCase
     public function test_ensure_active_alert_for_outside_creates_when_missing(): void
     {
         $bike = $this->makeBicycle();
+        $bike->update(['lastGpsUpdate' => now()]);
 
         $result = $this->service->ensureActiveAlertForOutside($bike, 14.7, 121.0, 300.0, [
             'inside' => false,
@@ -166,6 +167,7 @@ class TheftDetectionServiceTest extends TestCase
     public function test_ensure_active_alert_for_outside_updates_existing(): void
     {
         $bike = $this->makeBicycle();
+        $bike->update(['lastGpsUpdate' => now()]);
 
         $existing = Accident::create([
             'bicycleId' => $bike->id,

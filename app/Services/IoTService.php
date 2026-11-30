@@ -96,9 +96,6 @@ class IoTService
             $this->handleImpactDetection($bicycle, (float) $impact, $data);
         }
 
-        if (isset($data['lat'], $data['lng'])) {
-            $this->handleGeofenceCheck($bicycle, (float) $data['lat'], (float) $data['lng']);
-        }
     }
 
     /**
@@ -158,12 +155,6 @@ class IoTService
     {
         $updateData = ['lastHeartbeat' => $timestamp];
 
-        if (isset($data['lat'], $data['lng'])) {
-            $updateData['currentLat'] = $data['lat'];
-            $updateData['currentLng'] = $data['lng'];
-            $updateData['lastGpsUpdate'] = $timestamp;
-        }
-
         $battery = HelperService::valueOf($data, ['batteryLevel', 'battery_level', 'battery']);
         if ($battery !== null) {
             $updateData['batteryLevel'] = (int) max(0, min(100, (float) $battery));
@@ -172,8 +163,9 @@ class IoTService
         // Only a unit with hardware owns its lock state. A parked bicycle has no
         // servo to move, so a heartbeat claiming "unlocked" (or locked) for it is
         // noise from a device that should not be reporting at all, and must not
-        // overwrite the recorded physical position. Location and battery are still
-        // accepted - those are harmless even if stale.
+        // overwrite the recorded physical position. Battery telemetry is still
+        // accepted, but heartbeat GPS may be only a cached fix and is not treated
+        // as a current position; fresh fixes arrive through GpsIngestService.
         if (array_key_exists('locked', $data) && $bicycle->isInService()) {
             $updateData['lockStatus'] = $data['locked']
                 ? Bicycle::LOCK_LOCKED
@@ -344,57 +336,41 @@ class IoTService
     public function processGeofenceAlert(array $data): array
     {
         $bicycleId = $data['bicycleId'] ?? $data['bicycle_id'] ?? null;
-        $riderId = $data['riderId'] ?? $data['rider_id'] ?? null;
-        $distance = isset($data['distance']) ? (float) $data['distance'] : null;
+        $bicycle = Bicycle::findOrFail($bicycleId);
+        $lat = $bicycle->currentLat;
+        $lng = $bicycle->currentLng;
 
-        // Reuse the currently open theft alert for this bicycle to prevent
-        // duplicate active alerts while it remains outside the geofence.
-        $accident = Accident::where('bicycleId', $bicycleId)
-            ->where('type', TheftDetectionService::TYPE_THEFT)
-            ->where('status', 'open')
-            ->latest('id')
-            ->first();
-
-        if (! $accident) {
-            $accident = Accident::create([
-                'bicycleId' => $bicycleId,
-                'type' => TheftDetectionService::TYPE_THEFT,
-                'severity' => 'moderate',
-                'gpsLocation' => isset($data['lat'], $data['lng']) ? ['lat' => $data['lat'], 'lng' => $data['lng']] : null,
-                'description' => $data['description'] ?? 'Geofence boundary breached',
-                'status' => 'open',
-                'acknowledged' => false,
-                'alertSent' => true,
-                'reportedBy' => $data['device_id'] ?? 'iot_device',
-                'breachDistance' => $distance,
-            ]);
-        } else {
-            $accident->update([
-                'gpsLocation' => isset($data['lat'], $data['lng']) ? ['lat' => $data['lat'], 'lng' => $data['lng']] : $accident->gpsLocation,
-                'breachDistance' => $distance,
-                'description' => $data['description'] ?? 'Geofence boundary breached',
-                'status' => 'open',
-                'updated_at' => now(),
-            ]);
+        if ($lat === null || $lng === null || ! GpsIngestService::hasFreshFix($bicycle->lastGpsUpdate)) {
+            return ['status' => 'ignored', 'reason' => 'No fresh GPS fix is available.'];
         }
 
-        if ($riderId) {
-            $this->notificationService->create(
-                $riderId,
-                'Geofence Alert',
-                'You have breached the geofence boundary. Please return to the designated area immediately.',
-                'geofence_alert'
-            );
+        $geofenceResult = $this->geofenceService->checkPointInGeofence((float) $lat, (float) $lng);
+        $gpsLog = $bicycle->latestGpsLog;
+        $accuracy = $gpsLog
+            && (float) $gpsLog->lat === (float) $lat
+            && (float) $gpsLog->lng === (float) $lng
+                ? ($gpsLog->accuracy !== null ? (float) $gpsLog->accuracy : null)
+                : null;
+        $theftService = app(TheftDetectionService::class);
+
+        if (! $theftService->isReliableOutsideFix($geofenceResult, $accuracy)) {
+            return ['status' => 'ignored', 'reason' => 'The current GPS fix does not confirm a geofence breach.'];
         }
 
-        $this->notifyAdmins(
-            'Geofence Breach Alert',
-            "Bicycle {$bicycleId} has breached its geofence boundary."
-                .($distance !== null ? ' Distance outside boundary: '.round($distance, 1).'m.' : '')
+        $incident = $theftService->openOrUpdateTheftAlert(
+            $bicycle,
+            (float) $lat,
+            (float) $lng,
+            $geofenceResult['distanceOutside'] ?? null,
+            $geofenceResult
         );
 
+        if (! $incident) {
+            return ['status' => 'ignored', 'reason' => 'The incident was already resolved and the bicycle has not re-entered the zone.'];
+        }
+
         return [
-            'alertId' => $accident->id,
+            'alertId' => $incident->id,
             'status' => 'logged',
         ];
     }
@@ -443,62 +419,6 @@ class IoTService
         }
 
         return (float) $telemetry['speedKmh'];
-    }
-
-    private function handleGeofenceCheck(Bicycle $bicycle, float $lat, float $lng): void
-    {
-        $geofenceService = app(GeofenceService::class);
-        $result = $geofenceService->checkPointInGeofence($lat, $lng);
-
-        $theftService = app(TheftDetectionService::class);
-
-        if (! $result['inside']) {
-            // Open (or update) the single active theft alert for this bicycle.
-            $theftService->openOrUpdateTheftAlert(
-                $bicycle,
-                $lat,
-                $lng,
-                $result['distanceOutside'] ?? null,
-                $result
-            );
-        } elseif (in_array($result['level'] ?? null, ['approaching', 'warning'], true)) {
-            $this->recordWarningEvent($bicycle, $lat, $lng, $result);
-        } else {
-            // Bicycle returned inside the safe zone → resolve alert, keep history.
-            $theftService->resolveAlertOnReturn($bicycle);
-        }
-    }
-
-    private function recordWarningEvent(Bicycle $bicycle, float $lat, float $lng, array $result): void
-    {
-        $lastWarning = Accident::where('bicycleId', $bicycle->id)
-            ->where('type', 'geofence_alert')
-            ->where('warningLevel', '!=', 'breach')
-            ->latest('id')
-            ->first();
-
-        if ($lastWarning && $lastWarning->created_at->diffInMinutes(now()) < 15) {
-            return;
-        }
-
-        Accident::create([
-            'bicycleId' => $bicycle->id,
-            'type' => 'geofence_alert',
-            'severity' => 'minor',
-            'gpsLocation' => ['lat' => $lat, 'lng' => $lng],
-            'description' => 'Bicycle is approaching the geofence boundary ('.round($result['distanceToBoundary'] ?? 0, 1).'m from boundary).',
-            'status' => 'open',
-            'acknowledged' => false,
-            'alertSent' => true,
-            'reportedBy' => 'iot_device',
-            'warningLevel' => $result['level'] ?? 'approaching',
-            'distanceFromBoundary' => $result['distanceToBoundary'] ?? 0,
-        ]);
-
-        $this->notifyAdmins(
-            'Geofence Warning',
-            "Bicycle {$bicycle->id} is approaching the geofence boundary (".round($result['distanceToBoundary'] ?? 0, 1).'m from boundary).'
-        );
     }
 
     private function determineSeverity(float $impact): string

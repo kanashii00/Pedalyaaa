@@ -10,6 +10,7 @@ use App\Models\GeofenceBreach;
 use App\Models\Notification;
 use App\Services\AuditLogger;
 use App\Services\GeofenceService;
+use App\Services\GpsIngestService;
 use App\Services\TheftDetectionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -150,10 +151,13 @@ class TheftController extends Controller
         $mapBicycles = [];
         foreach ($bicycles as $bike) {
             if ($bike->currentLat !== null && $bike->currentLng !== null) {
-                $zone = $this->geofenceService->checkPoint((float) $bike->currentLat, (float) $bike->currentLng, $geofence);
+                $zone = GpsIngestService::hasFreshFix($bike->lastGpsUpdate)
+                    ? $this->geofenceService->checkPoint((float) $bike->currentLat, (float) $bike->currentLng, $geofence)
+                    : ['inside' => null, 'distance' => null, 'level' => 'unknown', 'warning' => false];
             } else {
                 $zone = ['inside' => null, 'distance' => null, 'level' => 'unknown', 'warning' => false];
             }
+            $hasFreshFix = GpsIngestService::hasFreshFix($bike->lastGpsUpdate);
             $mapBicycles[] = [
                 'id' => $bike->id,
                 'name' => $bike->name,
@@ -162,6 +166,11 @@ class TheftController extends Controller
                 'rental' => $bike->currentRental ? ('#' . ($bike->currentRental->rentalId ?? $bike->currentRental->id)) : null,
                 'current_lat' => $bike->currentLat,
                 'current_lng' => $bike->currentLng,
+                'gps_status' => $hasFreshFix
+                    ? 'fix'
+                    : ($bike->currentLat !== null && $bike->currentLng !== null ? 'last_known' : 'unavailable'),
+                'last_gps_update' => $bike->lastGpsUpdate?->toIso8601String(),
+                'gps_accuracy' => $bike->latestGpsLog?->accuracy,
                 'status' => $bike->status,
                 'battery_level' => $bike->batteryLevel,
                 'lock_status' => $bike->lockStatus,
@@ -541,13 +550,23 @@ class TheftController extends Controller
             $lat = $bike->currentLat;
             $lng = $bike->currentLng;
             if ($lat === null || $lng === null) {
+                $bike->zone = ['inside' => null, 'distance' => null, 'level' => 'unknown', 'warning' => false];
+                continue;
+            }
+
+            if (! GpsIngestService::hasFreshFix($bike->lastGpsUpdate)) {
+                $bike->zone = ['inside' => null, 'distance' => null, 'level' => 'unknown', 'warning' => false];
                 continue;
             }
 
             $result = $this->geofenceService->checkPoint((float) $lat, (float) $lng, $geofence);
             $bike->zone = $result;
 
-            if (! ($result['inside'] ?? false)) {
+            $accuracy = $bike->latestGpsLog?->accuracy !== null
+                ? (float) $bike->latestGpsLog->accuracy
+                : null;
+
+            if ($this->theftDetectionService->isReliableOutsideFix($result, $accuracy)) {
                 Log::debug('[TheftController] reconcile outside pin -> ensure alert', [
                     'bicycleId' => $bike->id,
                     'lat' => $lat,

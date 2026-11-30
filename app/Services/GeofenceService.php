@@ -109,6 +109,7 @@ class GeofenceService
             'geofenceRadius' => $radius,
             'shapeType' => $shapeType,
             'center' => ['lat' => $centerLat, 'lng' => $centerLng],
+            'id' => $centerConfig['id'] ?? null,
             'level' => $level,
             'warning' => $level !== 'safe',
         ];

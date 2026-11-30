@@ -9,6 +9,7 @@ use App\Models\DeviceStatus;
 use App\Models\Rental;
 use App\Services\AuditLogger;
 use App\Services\GeofenceService;
+use App\Services\GpsIngestService;
 use App\Services\IoTService;
 use App\Services\MaintenanceService;
 use App\Services\TheftDetectionService;
@@ -277,7 +278,11 @@ class BicycleController extends Controller
     {
         $lat = $bicycle->currentLat;
         $lng = $bicycle->currentLng;
-        if ($lat === null || $lng === null) {
+        if (
+            $lat === null
+            || $lng === null
+            || ! GpsIngestService::hasFreshFix($bicycle->lastGpsUpdate)
+        ) {
             return;
         }
 

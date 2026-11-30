@@ -716,11 +716,9 @@ bool PedalyaApi::sendHeartbeat(bool locked, bool lockStateKnown, uint32_t uptime
     payload["firmware"] = "pedalya-esp32-v1";
     addHallSpeedPayload(payload, speed);
 
-    // Keep the admin and rider maps live even while the modem or GPS receiver
-    // is not producing a fresh fix. The backend treats heartbeat lat/lng as the
-    // current position source and refreshes lastGpsUpdate from it, so a last
-    // known fix continues to move the marker without requiring a separate GPS
-    // POST every cycle.
+    // Include cached coordinates as telemetry context. The backend only treats
+    // GPS endpoint reports as fresh positions, so an old fix cannot renew the
+    // location timestamp or trigger a geofence incident.
     if (hasGpsFix_) {
         payload["lat"] = lastGpsFix_.latitude;
         payload["lng"] = lastGpsFix_.longitude;
