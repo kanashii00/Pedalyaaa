@@ -6,12 +6,13 @@ const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Applic
 const baseUrl = process.env.BASE_URL || 'http://127.0.0.1:8000';
 const email = process.env.ADMIN_EMAIL;
 const password = process.env.ADMIN_PASSWORD;
+const dashboardPath = process.env.DASHBOARD_PATH || '/admin/dashboard';
 const output = process.env.OUTPUT_FILE || 'performance-testing/evidence/pt001-chrome-metrics.json';
 
 if (!email || !password) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD through the environment.');
 
 const port = 9225;
-const profile = `${process.cwd()}/performance-testing/.chrome-profile`;
+const profile = process.env.CHROME_PROFILE_DIR || `${process.cwd()}/performance-testing/.chrome-profile`;
 const child = spawn(chrome, [
   '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
   '--no-first-run', '--no-default-browser-check', 'about:blank',
@@ -66,9 +67,9 @@ try {
   await cdp('Page.navigate', { url: `${baseUrl}/login` });
   await delay(1200);
   await evaluate(`document.querySelector('[name=email]').value=${JSON.stringify(email)}; document.querySelector('[name=password]').value=${JSON.stringify(password)}; document.querySelector('form').requestSubmit();`);
-  await waitForUrl('/admin/dashboard');
-  await delay(2500);
-  const metrics = await evaluate(`JSON.stringify({url:location.href,lcp:window.__pedalyaLcp,navigation:(()=>{const n=performance.getEntriesByType('navigation')[0];return n&&{duration:n.duration,domContentLoaded:n.domContentLoadedEventEnd,loadEventEnd:n.loadEventEnd,responseStart:n.responseStart}})()})`);
+  await waitForUrl(dashboardPath);
+  await delay(Number(process.env.POST_NAV_WAIT_MS) || 2500);
+  const metrics = await evaluate(`JSON.stringify({url:location.href,lcp:window.__pedalyaLcp,navigation:(()=>{const n=performance.getEntriesByType('navigation')[0];return n&&{duration:n.duration,domContentLoaded:n.domContentLoadedEventEnd,loadEventEnd:n.loadEventEnd,responseStart:n.responseStart}})(),resources:(()=>{const entries=performance.getEntriesByType('resource');return{count:entries.length,totalTransferBytes:entries.reduce((sum,e)=>sum+(e.transferSize||0),0),notificationCountRequests:entries.filter(e=>new URL(e.name).pathname.endsWith('/notifications/unread-count')).length,loadingState:{chartSkeletons:document.querySelectorAll('.chart-box--dashboard-loading').length,riderMapVisible:(()=>{const e=document.getElementById('riderMapLoading');return !!e&&!e.hidden})()},slowest:entries.sort((a,b)=>b.duration-a.duration).slice(0,8).map(e=>({path:new URL(e.name).pathname,initiatorType:e.initiatorType,duration:e.duration,transferSize:e.transferSize||0}))}})()})`);
   await mkdir('performance-testing/evidence', { recursive: true });
   await writeFile(output, `${metrics}\n`, 'utf8');
   console.log(metrics);

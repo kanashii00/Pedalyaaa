@@ -15,9 +15,37 @@
     .rental-live-side .countdown-timer { flex-wrap: wrap; justify-content: flex-start; }
     .bike-return-countdown { width: 100%; max-width: 420px; border: 1px solid #FFE0B2; border-radius: 10px; background: #FFF8E1; padding: 14px; }
     .bike-return-countdown-time { color: #E65100; font-size: clamp(1.7rem, 5vw, 2.2rem); font-weight: 700; line-height: 1.15; }
+    .rider-map-frame { position: relative; }
+    .rider-map-loading {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: linear-gradient(100deg, #E8EEF1 25%, #F7F9FA 50%, #E8EEF1 75%);
+        background-size: 200% 100%;
+        animation: rider-map-shimmer 1.4s linear infinite;
+    }
+    .rider-map-loading[hidden] { display: none !important; }
+    .rider-map-loading--error { animation: none; }
+    .rider-map-loading__label {
+        position: relative;
+        z-index: 1;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.88);
+        color: #52616B;
+        font-size: 0.85rem;
+        text-align: center;
+    }
+    @keyframes rider-map-shimmer { to { background-position: -200% 0; } }
     @media (max-width: 420px) {
         .rental-live-side .countdown-item .countdown-value { padding: 8px 10px; min-width: 48px; }
         .bike-return-countdown { padding: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .rider-map-loading { animation: none; }
     }
 </style>
 @endsection
@@ -316,7 +344,12 @@
         </span>
         @endif
     </div>
-    <div style="height:{{ $activeRental ? '380px' : '300px' }};"><div id="riderMap" style="width:100%;height:100%;"></div></div>
+    <div class="rider-map-frame" style="height:{{ $activeRental ? '380px' : '300px' }};">
+        <div id="riderMap" style="width:100%;height:100%;"></div>
+        <div class="rider-map-loading" id="riderMapLoading" role="status" aria-live="polite" aria-busy="true">
+            <span class="rider-map-loading__label" data-map-loading-message>Loading map...</span>
+        </div>
+    </div>
     @if($activeRental)
     <div class="card-pedalya-body border-top">
         <div class="row g-3">
@@ -1094,8 +1127,14 @@
     document.addEventListener('DOMContentLoaded', function() {
         var el = document.getElementById('riderMap');
         if (!el) return;
+        var loading = document.getElementById('riderMapLoading');
+        var loadingMessage = loading && loading.querySelector('[data-map-loading-message]');
         if (typeof maplibregl === 'undefined') {
-            el.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100 bg-light"><small class="text-muted">Map loading...</small></div>';
+            if (loadingMessage) {
+                loadingMessage.textContent = 'Map could not load. Check your connection and refresh.';
+                loading.classList.add('rider-map-loading--error');
+                loading.setAttribute('aria-busy', 'false');
+            }
             return;
         }
 
@@ -1165,7 +1204,7 @@
         // before the first poll arrives. Only a live rental has a zone to report.
         applyZone(@json($activeRental ? ($mapBicycles[0] ?? null) : null));
 
-        PedalyaGeoLibre.init({
+        var mapContext = PedalyaGeoLibre.init({
             container: 'riderMap',
             // The same geofence configuration the admin monitoring map draws, so
             // the operating area a rider is shown is always the operator's area.
@@ -1183,6 +1222,28 @@
             onLive: function (data) {
                 if (!hasActiveRental) return;
                 applyZone((data.bicycles && data.bicycles[0]) || null);
+            }
+        });
+
+        if (!mapContext || !mapContext.map) {
+            if (loadingMessage) {
+                loadingMessage.textContent = 'Map could not be initialized. Refresh the page to try again.';
+                loading.classList.add('rider-map-loading--error');
+                loading.setAttribute('aria-busy', 'false');
+            }
+            return;
+        }
+
+        var mapLoadTimer = window.setTimeout(function () {
+            if (loadingMessage && !loading.hidden) {
+                loadingMessage.textContent = 'Map is taking longer than expected.';
+            }
+        }, 10000);
+        mapContext.map.once('load', function () {
+            window.clearTimeout(mapLoadTimer);
+            if (loading) {
+                loading.hidden = true;
+                loading.setAttribute('aria-busy', 'false');
             }
         });
     });

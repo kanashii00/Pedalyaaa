@@ -93,6 +93,17 @@ class RiderAppTest extends TestCase
             ->assertSee('pusher-js@8.4.0', false);
     }
 
+    public function test_dashboard_renders_map_loading_state_and_seeds_notification_count(): void
+    {
+        $this->riderAuth();
+
+        $this->get(route('rider.dashboard'))
+            ->assertOk()
+            ->assertSee('id="riderMapLoading"', false)
+            ->assertSee('Loading map...', false)
+            ->assertSee('initialUnreadCount: 0', false);
+    }
+
     public function test_login_page_uses_https_assets_behind_a_proxy(): void
     {
         $response = $this->withServerVariables([

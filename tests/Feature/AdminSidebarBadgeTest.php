@@ -144,4 +144,27 @@ class AdminSidebarBadgeTest extends TestCase
         $this->assertStringContainsString('.admin-nav__link span.admin-nav__badge', $css);
         $this->assertStringContainsString('.admin-nav__link > .admin-nav__badge.admin-nav__group-badge', $css);
     }
+
+    public function test_dashboard_charts_have_loading_states_and_load_chartjs_only_on_dashboard(): void
+    {
+        $admin = $this->makeAdmin();
+        $dashboard = $this->actingAs($admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(6, substr_count($dashboard, 'data-dashboard-chart aria-busy="true"'));
+        $this->assertStringContainsString('chart.umd.min.js', $dashboard);
+        $this->assertStringContainsString('initialUnreadCount: 0', $dashboard);
+
+        $this->actingAs($admin)
+            ->get(route('admin.rentals.index'))
+            ->assertOk()
+            ->assertDontSee('chart.umd.min.js', false);
+
+        $this->actingAs($admin)
+            ->get(route('admin.bicycles.index'))
+            ->assertOk()
+            ->assertDontSee('js/rental-live.js', false);
+    }
 }

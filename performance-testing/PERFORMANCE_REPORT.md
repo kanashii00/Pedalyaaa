@@ -1,7 +1,8 @@
 # Pedalya performance test report
 
-Test date: 14 October 2026 (Asia/Singapore)  
-Application: local Laravel server at `http://127.0.0.1:8000`  
+Original test date: 14 October 2026 (Asia/Singapore)
+Follow-up asset test: 24 November 2026 (Asia/Singapore), isolated local SQLite database
+Original application: local Laravel server at `http://127.0.0.1:8000`; follow-up isolated server: `http://127.0.0.1:8011`
 Host: `MSI`, Windows local PC; AMD Ryzen 7 7730U (8 cores / 16 logical processors), 15.38 GB RAM
 
 ## Results
@@ -50,8 +51,30 @@ Not measured. A physical ESP32 and a direct visual observation of the dashboard 
 
 To complete PT-005, connect one ESP32 configured for the local server, transmit 10 timestamped heartbeat/sensor readings, record each transmission time, and record the moment the matching `last_heartbeat` or telemetry value becomes visible on Admin → Monitoring. Store the 10 delays, their average, and their maximum as separate evidence.
 
+### PT-007 - dashboard asset follow-up
+
+The Rider dashboard was measured once before and once after resizing the existing PNG assets, using separate fresh Chrome profiles against the isolated local SQLite test database. The Admin dashboard was measured once after the change. These are local single-run observations, not production measurements or a statistically controlled timing comparison.
+
+| Page / state | Navigation duration (ms) | LCP (ms) | Response start (ms) | Browser transfer (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Rider, before | 4,180 | 4,128 | 3,602 | 2,961,420 |
+| Rider, after | 3,363 | 3,400 | 2,944 | 730,363 |
+| Admin, after | 4,027 | 4,880 | 3,260 | 394,258 |
+
+The Rider transfer fell by 2,231,057 bytes (75.3%). `BIKE.png` was reduced from 2,127,685 to 211,274 bytes (90.1%); `Logo.png` was reduced from 411,767 to 97,121 bytes (76.4%). Their existing paths and component markup were unchanged. At the largest observed image sizes, rendered comparisons against the originals had mean visible RGB differences of 0.32/255 for the bicycle and 0.75/255 for the logo.
+
+The timing change is directional only: one before/after sample cannot separate image effects from server warm-up and local run variability. Both measured post-change dashboard LCP values remain above the guide's 2.5-second target. The slowest observed asynchronous dashboard requests were `/rider/notifications/unread-count` at 1,279 ms and `/admin/rentals/feed` at 1,259 ms; browser timings alone do not show that either request blocks LCP.
+
+### PT-008 - loading-state and duplicate-request verification
+
+Fresh-profile Chrome checks after the UI changes recorded zero initial `/notifications/unread-count` requests on both dashboards; the server-rendered badge value is used while the existing live updates and 30-second refresh remain enabled. The Admin chart placeholders had cleared by the 2.5-second post-navigation check. The Rider map placeholder was still visible at 2.5 seconds and had cleared by the 12-second check after the map emitted its load event.
+
+These are functional observations from one isolated local run, not production timings. The sampled LCP remained above target: 5,496 ms for Admin and 3,444 ms for Rider. This does not establish a timing improvement; the main dashboard response time still needs server-side profiling.
+
 ## Evidence files
 
+- `evidence/pt007-rider-before-assets.json`, `evidence/pt007-rider-after-assets.json`, and `evidence/pt007-admin-after-assets.json` — dashboard navigation and resource timing.
+- `evidence/pt008-admin-ui.json`, `evidence/pt008-rider-ui.json`, and `evidence/pt008-rider-map-loaded.json` — loading-state and initial notification-request verification.
 - `evidence/pt001-chrome-metrics.json` — Chrome LCP and navigation timing.
 - `evidence/pt003-k6-login-summary.json` — k6 login metric summary.
 - `evidence/pt003-k6-login-console.txt` — k6 console summary.
@@ -66,10 +89,12 @@ To complete PT-005, connect one ESP32 configured for the local server, transmit 
 - PT-003 does **not** meet the guide's p95-under-2-second target: p95 was 10,007 ms. All 10 valid login submissions succeeded and the 0% error rate meets the no-failed-logins objective.
 - PT-004 meets the guide's loss/error criterion for this simulation: 58 of 58 doubled-load heartbeats were successful (0% HTTP error rate). Its p95 is 3,514 ms and should be monitored against any project-specific IoT latency target.
 - PT-005 remains incomplete until physical sensor-to-screen timing is observed. PT-006 is correctly N/A because there is no prediction model.
+- PT-007 confirms a large static-transfer reduction, but both measured post-change LCP values still exceed 2.5 seconds. More samples and server-side profiling are needed before attributing the remaining delay to a specific cause.
+- PT-008 confirms that chart/map placeholders clear and the duplicate initial unread-count request is skipped, while the 2.5-second LCP objective remains unmet.
 
 ## Evidence-based recommendations
 
 1. Profile the dashboard and login requests with Laravel query logging or a local profiler to identify whether database queries, view rendering, session storage, or external assets dominate the multi-second wait time. Apply query eager-loading/indexing only after that evidence identifies the bottleneck.
 2. Inspect the login path's audit-log write and session regeneration under concurrent requests; preserve both security controls, but measure their database queries and add suitable indexes if the profiler identifies them as slow.
-3. For the dashboard, measure/cache static assets and defer non-critical scripts after profiling. Re-run PT-001 in a fresh browser profile after each change and compare LCP, not merely HTTP duration.
+3. Keep the image-size gains, profile the remaining dashboard requests, and defer non-critical scripts only where measurement shows they delay rendering. Re-run PT-001 in fresh browser profiles and compare LCP, not merely HTTP duration.
 4. Keep the IoT heartbeat interval and production device count configurable. Re-run both the expected-device and 2×-device tests against the deployed environment before UAT, then compare database write latency and error rate.

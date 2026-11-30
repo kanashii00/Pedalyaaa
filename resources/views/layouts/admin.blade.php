@@ -533,17 +533,22 @@
     window.PedalyaChannels = { notifications: {!! json_encode('private-App.Models.User.' . auth()->id()) !!} };
     window.PedalyaSettings = {
         unreadCountUrl: @json(route('admin.notifications.unread-count')),
+        initialUnreadCount: @json($unreadNotifs),
         markAllReadUrl: @json(route('admin.notifications.mark-all-read')),
         markReadUrl: @json(route('admin.notifications.mark-read', ['id' => '__ID__'])),
     };
 </script>
 
+@if(request()->routeIs('admin.dashboard'))
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+@endif
 <script src="{{ asset('js/notifications.js') }}"></script>
 <script src="{{ asset('js/admin.js') }}"></script>
 {{-- Rental live sync: pages opt in via window.PedalyaRentalLivePage (set in
      their content section, which renders before this tag). --}}
+@if(request()->routeIs('admin.dashboard', 'admin.rentals.index', 'admin.rentals.returns'))
 <script src="{{ asset('js/rental-live.js') }}"></script>
+@endif
 
 {{-- Flash messages surface as compact top-right toasts (fixed overlay, never
      shifts page content). Structured session('toast') wins so the return

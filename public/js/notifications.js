@@ -10,6 +10,10 @@
 
     var settings = window.PedalyaSettings || {};
     var CSRF = (window.Pedalya && window.Pedalya.csrfToken) || '';
+    var initialUnreadCount = Number(settings.initialUnreadCount);
+    var hasInitialUnreadCount = settings.initialUnreadCount !== undefined
+        && settings.initialUnreadCount !== null
+        && Number.isFinite(initialUnreadCount);
 
     /* Active Rentals and Returns render their return-inspection toast through
        rental-live.js, which coordinates WebSocket and polling events and
@@ -284,7 +288,8 @@
     function boot() {
         initDropdowns();
         subscribe();
-        refreshBadge();
+        if (hasInitialUnreadCount) setBadge(initialUnreadCount);
+        else refreshBadge();
 
         if (settings.unreadCountUrl) {
             window.setInterval(function () {

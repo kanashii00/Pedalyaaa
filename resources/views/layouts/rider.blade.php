@@ -190,6 +190,7 @@
     window.PedalyaChannels = { notifications: {!! json_encode('private-App.Models.User.' . auth()->id()) !!} };
     window.PedalyaSettings = {
         unreadCountUrl: @json(route('rider.notifications.unread-count')),
+        initialUnreadCount: @json($riderUnreadCount),
         markAllReadUrl: @json(route('rider.notifications.mark-all-read')),
         markReadUrl: @json(route('rider.notifications.mark-read', ['id' => '__ID__'])),
     };

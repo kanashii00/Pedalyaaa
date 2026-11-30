@@ -2,6 +2,56 @@
 
 @section('title', 'Dashboard Overview — Pedalya Admin')
 
+@section('styles')
+<style>
+    .chart-box--dashboard-loading canvas { opacity: 0; }
+    .dashboard-chart-loading {
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-evenly;
+        gap: 5%;
+        padding: 12px 10px 24px;
+        pointer-events: none;
+    }
+    .dashboard-chart-loading::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 24px;
+        background: repeating-linear-gradient(to bottom, transparent 0 48px, var(--border-subtle) 49px, transparent 50px);
+        opacity: 0.6;
+    }
+    .dashboard-chart-loading .skeleton {
+        z-index: 1;
+        flex: 0 1 32px;
+        width: 9%;
+        max-height: 75%;
+        border-radius: 5px 5px 0 0;
+    }
+    .dashboard-chart-loading .skeleton:nth-child(1) { height: 32%; }
+    .dashboard-chart-loading .skeleton:nth-child(2) { height: 58%; }
+    .dashboard-chart-loading .skeleton:nth-child(3) { height: 43%; }
+    .dashboard-chart-loading .skeleton:nth-child(4) { height: 72%; }
+    .dashboard-chart-loading .skeleton:nth-child(5) { height: 51%; }
+    .dashboard-chart-error {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+        color: var(--text-3);
+        text-align: center;
+        font-size: 0.85rem;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .dashboard-chart-loading .skeleton::after { animation: none; }
+    }
+</style>
+@endsection
+
 @section('content')
 <script>
     // Opts this page into the admin live sync (rental-live.js, loaded after
@@ -68,12 +118,20 @@
 <div class="row g-3 mb-3">
     <div class="col-12 col-xl-8">
         <x-admin.card title="Revenue & Rental Trends" sub="Last 12 months">
-            <div class="chart-box chart-box--lg"><canvas id="trendsChart"></canvas></div>
+            <div class="chart-box chart-box--lg chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading revenue and rental trends.</span>
+                <canvas id="trendsChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
     <div class="col-12 col-xl-4">
         <x-admin.card title="Weekly Rentals" sub="Last 7 days">
-            <div class="chart-box"><canvas id="weeklyChart"></canvas></div>
+            <div class="chart-box chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading weekly rentals.</span>
+                <canvas id="weeklyChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
 </div>
@@ -81,17 +139,29 @@
 <div class="row g-3 mb-3">
     <div class="col-12 col-lg-6">
         <x-admin.card title="Peak Rental Hours" sub="Last 7 days">
-            <div class="chart-box"><canvas id="peakChart"></canvas></div>
+            <div class="chart-box chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading peak rental hours.</span>
+                <canvas id="peakChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
     <div class="col-12 col-lg-3">
         <x-admin.card title="Fleet Status" sub="Live distribution">
-            <div class="chart-box chart-box--sm"><canvas id="fleetChart"></canvas></div>
+            <div class="chart-box chart-box--sm chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading fleet status.</span>
+                <canvas id="fleetChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
     <div class="col-12 col-lg-3">
         <x-admin.card title="Battery Health" sub="Across fleet">
-            <div class="chart-box chart-box--sm"><canvas id="batteryChart"></canvas></div>
+            <div class="chart-box chart-box--sm chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading battery health.</span>
+                <canvas id="batteryChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
 </div>
@@ -99,7 +169,11 @@
 <div class="row g-3 mb-4">
     <div class="col-12 col-xl-7">
         <x-admin.card title="Incident Trends" sub="Theft vs accidents, last 12 months">
-            <div class="chart-box"><canvas id="incidentChart"></canvas></div>
+            <div class="chart-box chart-box--dashboard-loading" data-dashboard-chart aria-busy="true">
+                <div class="dashboard-chart-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+                <span class="visually-hidden" data-chart-status role="status">Loading incident trends.</span>
+                <canvas id="incidentChart"></canvas>
+            </div>
         </x-admin.card>
     </div>
     <div class="col-12 col-xl-5">
@@ -265,6 +339,28 @@
 @section('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const chartBoxes = Array.from(document.querySelectorAll('[data-dashboard-chart]'));
+    const finishChartLoading = (message) => {
+        chartBoxes.forEach((box) => {
+            box.classList.remove('chart-box--dashboard-loading');
+            box.removeAttribute('aria-busy');
+            const status = box.querySelector('[data-chart-status]');
+            if (!status) return;
+            if (message) {
+                status.classList.remove('visually-hidden');
+                status.classList.add('dashboard-chart-error');
+                status.textContent = message;
+            } else {
+                status.textContent = '';
+            }
+        });
+    };
+
+    if (typeof Chart === 'undefined') {
+        finishChartLoading('Charts could not load. Refresh the page to try again.');
+        return;
+    }
+
     const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || getComputedStyle(document.body).getPropertyValue(name).trim();
     const color = (name, fallback) => css(name) || fallback;
     const brand = color('--brand', '#2E7D32');
@@ -443,6 +539,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }));
     }
 
+    finishChartLoading();
     window.PedalyaCharts = charts;
 });
 
