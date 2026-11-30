@@ -64,7 +64,7 @@
                 <div class="bike-summary__stats">
                     <div class="bike-stat"><strong>{{ $bicycle->totalRentals }}</strong><small>Rentals</small></div>
                     <div class="bike-stat"><strong>{{ $bicycle->totalDistance }} km</strong><small>Distance</small></div>
-                    <div class="bike-stat"><strong>₱{{ number_format($bicycle->hourlyRate, 2) }}</strong><small>/hr</small></div>
+                    <div class="bike-stat"><strong>₱{{ number_format($rentalRatePerBlock, 2) }}</strong><small>/20 min</small></div>
                 </div>
             </div>
         </x-admin.card>

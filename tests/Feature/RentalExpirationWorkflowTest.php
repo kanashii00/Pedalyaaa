@@ -496,8 +496,8 @@ class RentalExpirationWorkflowTest extends TestCase
         Carbon::setTestNow($frozenNow);
         $deadline = $frozenNow->copy()->startOfMinute()->subMinutes(28);
 
-        // A one-minute rental: the stored Estimated Cost is ₱15.00 and the
-        // stored deadline passed before the actual arrival.
+        // A legacy one-minute rental retains its saved historical estimate;
+        // its stored deadline passed before the actual arrival.
         $rental = $this->makeRental([
             'riderId' => $rider->id,
             'bicycleId' => $bike->id,

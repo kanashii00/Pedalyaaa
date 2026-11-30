@@ -340,6 +340,9 @@ class AdminRentalTest extends TestCase
         $this->assertStringContainsString('data-submitted="' . $submittedAt->format('M d, Y h:i A') . '"', $html);
         $this->assertStringContainsString('Actual Return Date &amp; Time', $html);
         $this->assertStringContainsString('id="prReturnTime"', $html);
+        $this->assertStringContainsString('data-rate-per-block=""', $html);
+        $this->assertStringContainsString('data-fallback-rate-per-block="30"', $html);
+        $this->assertStringContainsString('Math.ceil(durMin / 20)', $html);
     }
 
     public function test_active_rental_detail_exposes_the_return_submitted_time(): void
@@ -579,6 +582,7 @@ class AdminRentalTest extends TestCase
         ]);
         // The follow-up GET runs through the rental.sync middleware.
         $service->shouldReceive('synchronizeLifecycle')->andReturn(['expired' => 0, 'overdue_return' => 0]);
+        $service->shouldReceive('rentalRatePerBlock')->andReturn(30.0);
         $this->app->instance(RentalService::class, $service);
 
         $this->actingAs($this->admin)

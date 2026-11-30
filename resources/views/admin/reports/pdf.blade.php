@@ -129,14 +129,15 @@
                 ];
             }
         } else {
-            $headers = ['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate/Hr', 'Fee', 'Payment Method', 'Payment', 'Status'];
+            $headers = ['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate', 'Fee', 'Payment Method', 'Payment', 'Status'];
             foreach ($report['data'] as $r) {
                 $rows[] = [
                     $r->rentalId, $r->rider?->name ?? $r->riderName,
                     $r->bicycle?->name ?? $r->bicycleName,
                     $r->startTime?->format('M d, Y H:i'), $r->endTime?->format('M d, Y H:i'),
                     $r->durationMinutes ?? 0,
-                    '₱'.number_format((float) ($r->ratePerHour ?? 0), 2),
+                    '₱'.number_format((float) ($r->ratePerBlock ?? $r->ratePerHour ?? 0), 2)
+                        .($r->ratePerBlock !== null ? ' /20 min' : ' /hour'),
                     '₱'.number_format((float) $r->totalFee, 2),
                     $r->paymentMethod ?? '—',
                     $r->paymentStatus, $r->status,

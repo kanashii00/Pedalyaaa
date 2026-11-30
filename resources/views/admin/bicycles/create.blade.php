@@ -111,10 +111,8 @@
                             <small class="text-muted">Defaults to Beach Cruiser if left unchanged.</small>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Hourly Rate (&#8369;) <span class="text-danger">*</span></label>
-                            <input type="number" name="hourlyRate" class="form-control @error('hourlyRate') is-invalid @enderror"
-                                   value="{{ old('hourlyRate') }}" step="0.01" min="0" placeholder="0.00" required>
-                            @error('hourlyRate')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <label class="form-label">Rental Rate</label>
+                            <div class="form-control bg-light">₱{{ number_format($rentalRatePerBlock, 2) }} per started 20-minute block</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Wheel Circumference (m)</label>

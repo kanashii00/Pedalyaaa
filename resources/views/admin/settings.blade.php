@@ -51,9 +51,9 @@
         <x-slot name="title"><i class="bi bi-cash-stack me-2"></i>Pricing</x-slot>
         <div class="row g-3">
             <div class="col-md-4">
-                <label class="form-label">Rental Rate Per Hour (₱)</label>
-                <input type="number" class="form-control" name="rentalRatePerHour"
-                    step="0.01" min="0" value="{{ old('rentalRatePerHour', $settings->rentalRatePerHour) }}">
+                <label class="form-label">Rental Rate Per 20-Minute Block (₱)</label>
+                <input type="number" class="form-control" name="rentalRatePerBlock"
+                    step="0.01" min="0" value="{{ old('rentalRatePerBlock', $settings->rentalRatePerBlock) }}">
             </div>
             <div class="col-md-4">
                 <label class="form-label">Max Rental Duration (hours)</label>

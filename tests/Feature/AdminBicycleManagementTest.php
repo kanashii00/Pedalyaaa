@@ -155,6 +155,7 @@ class AdminBicycleManagementTest extends TestCase
 
         $this->assertFalse($created->isInService(), 'a newly added bicycle is not in service');
         $this->assertFalse($created->isRentable(), 'a newly added bicycle is not rentable');
+        $this->assertSame(90.0, (float) $created->hourlyRate, 'legacy hourly reporting reflects the block tariff');
         $this->assertDatabaseHas('audit_logs', ['action' => 'bicycle_created']);
     }
 
@@ -271,7 +272,7 @@ class AdminBicycleManagementTest extends TestCase
 
         $fresh = $bike->fresh();
         $this->assertSame('Renamed', $fresh->name);
-        $this->assertSame(20.0, (float) $fresh->hourlyRate);
+        $this->assertSame(15.0, (float) $fresh->hourlyRate, 'per-bicycle rates no longer override global pricing');
         $this->assertSame(80, (int) $fresh->batteryLevel);
         $this->assertSame(2.25, (float) $fresh->wheelCircumferenceM);
     }
@@ -670,7 +671,7 @@ class AdminBicycleManagementTest extends TestCase
 
         $html = $this->actingAs($admin)->get(route('admin.bicycles.index'))->assertOk()->getContent();
 
-        foreach (['Name', 'Serial', 'Status', 'Current Renter', 'Current Rental', 'Battery', 'Lock', 'Condition', 'Hourly Rate', 'Last Updated', 'Actions'] as $column) {
+        foreach (['Name', 'Serial', 'Status', 'Current Renter', 'Current Rental', 'Battery', 'Lock', 'Condition', 'Rental Rate', 'Last Updated', 'Actions'] as $column) {
             $this->assertStringContainsString('data-label="' . $column . '"', $html, $column . ' column is missing');
         }
 
@@ -683,7 +684,7 @@ class AdminBicycleManagementTest extends TestCase
         // table is at its floor width.
         $this->assertStringContainsString('class="cell-value"', $html);
         $this->assertStringContainsString('title="' . ucfirst($bike->condition ?? 'good') . '"', $html);
-        $this->assertStringContainsString('title="₱' . number_format($bike->hourlyRate, 2) . '/hr"', $html);
+        $this->assertStringContainsString('title="₱30.00 per 20 minutes"', $html);
     }
 
     public function test_the_actions_dropdown_is_placed_against_the_viewport(): void

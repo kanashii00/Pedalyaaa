@@ -75,7 +75,7 @@ class PaymentController extends Controller
             'bicycleId' => ['required', 'exists:bicycles,id'],
             'rentalDurationHours' => ['required', 'integer', 'min:1', 'max:12'],
             'paymentMethod' => ['required', Rule::in(['gcash', 'maya', 'grabpay', 'card', 'online_banking'])],
-            'amount' => ['required', 'numeric', 'min:1'],
+            'amount' => ['sometimes', 'numeric', 'min:0'],
             'convenienceFee' => ['nullable', 'numeric', 'min:0'],
         ]);
 
@@ -88,7 +88,11 @@ class PaymentController extends Controller
             ], 422);
         }
 
-        $totalAmount = $validated['amount'] + ($validated['convenienceFee'] ?? 0);
+        $durationMinutes = $validated['rentalDurationHours'] * 60;
+        $ratePerBlock = $this->rentalService->rentalRatePerBlock();
+        $rentalAmount = RentalService::calculateRentalCost($durationMinutes, $ratePerBlock);
+        $convenienceFee = $validated['convenienceFee'] ?? 0;
+        $totalAmount = $rentalAmount + $convenienceFee;
         $paymentReference = PayMongoService::generatePaymentReference();
 
         DB::beginTransaction();
@@ -98,8 +102,8 @@ class PaymentController extends Controller
                 'bicycleId' => $bicycle->id,
                 'paymentReference' => $paymentReference,
                 'paymentMethod' => $validated['paymentMethod'],
-                'amount' => $validated['amount'],
-                'convenienceFee' => $validated['convenienceFee'] ?? 0,
+                'amount' => $rentalAmount,
+                'convenienceFee' => $convenienceFee,
                 'totalAmount' => $totalAmount,
                 'latePenalty' => 0,
                 'amountPaid' => 0,
@@ -111,10 +115,13 @@ class PaymentController extends Controller
                     'email' => $user->email,
                     'phone' => $user->phone ?? '',
                 ],
-                'metadata' => [
-                    'rental_duration_hours' => $validated['rentalDurationHours'],
-                    'bicycle_name' => $bicycle->name,
-                    'bicycle_serial' => $bicycle->serialNumber,
+                'paymentDetails' => [
+                    'rental_pricing' => [
+                        'rental_duration_hours' => $validated['rentalDurationHours'],
+                        'rental_duration_minutes' => $durationMinutes,
+                        'rental_rate_per_block' => $ratePerBlock,
+                        'rental_base_amount' => $rentalAmount,
+                    ],
                 ],
             ]);
 
@@ -134,6 +141,9 @@ class PaymentController extends Controller
                         'bicycle_id' => $bicycle->id,
                         'user_id' => $user->id,
                         'rental_duration_hours' => $validated['rentalDurationHours'],
+                        'rental_duration_minutes' => $durationMinutes,
+                        'rental_rate_per_block' => $ratePerBlock,
+                        'rental_base_amount' => $rentalAmount,
                     ],
                     'description' => "Bicycle Rental: {$bicycle->name} for {$validated['rentalDurationHours']} hour(s)",
                 ]);
@@ -154,6 +164,9 @@ class PaymentController extends Controller
                         'bicycle_id' => $bicycle->id,
                         'user_id' => $user->id,
                         'rental_duration_hours' => $validated['rentalDurationHours'],
+                        'rental_duration_minutes' => $durationMinutes,
+                        'rental_rate_per_block' => $ratePerBlock,
+                        'rental_base_amount' => $rentalAmount,
                     ],
                     'description' => "Bicycle Rental: {$bicycle->name} for {$validated['rentalDurationHours']} hour(s)",
                 ]);
@@ -222,7 +235,7 @@ class PaymentController extends Controller
             if ($newStatus !== $payment->status) {
                 $payment->update([
                     'status' => $newStatus,
-                    'paymentDetails' => $paymongoData['attributes'],
+                    'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($paymongoData['attributes']),
                     'paidAt' => $newStatus === 'paid' ? now() : $payment->paidAt,
                     'amountPaid' => $newStatus === 'paid' ? $payment->totalAmount : 0,
                     'balanceDue' => match ($newStatus) {

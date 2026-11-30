@@ -8,6 +8,7 @@ use App\Models\Rental;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\CacheRegistry;
+use App\Services\RentalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\CreatesTestData;
 use Tests\TestCase;
@@ -49,6 +50,67 @@ class RiderRentalDurationMinutesTest extends TestCase
             '30 minutes' => [30, '0h 30m'],
             '60 minutes' => [60, '1h 0m'],
         ];
+    }
+
+    public static function pricingProvider(): array
+    {
+        return [
+            'one minute' => [1, 30.00],
+            '20 minutes' => [20, 30.00],
+            '21 minutes' => [21, 60.00],
+            '40 minutes' => [40, 60.00],
+            '41 minutes' => [41, 90.00],
+            '60 minutes' => [60, 90.00],
+            '61 minutes' => [61, 120.00],
+            '80 minutes' => [80, 120.00],
+            '81 minutes' => [81, 150.00],
+            '100 minutes' => [100, 150.00],
+            '101 minutes' => [101, 180.00],
+            '120 minutes' => [120, 180.00],
+        ];
+    }
+
+    /**
+     * @dataProvider pricingProvider
+     */
+    public function test_rental_creation_uses_started_twenty_minute_blocks(int $minutes, float $expectedCost): void
+    {
+        $rental = $this->rentFor($minutes);
+
+        $this->assertSame(30.00, (float) $rental->ratePerBlock);
+        $this->assertSame($expectedCost, (float) $rental->totalFee);
+    }
+
+    public function test_zero_and_invalid_durations_never_create_a_charge(): void
+    {
+        foreach ([null, 0, -1] as $minutes) {
+            $this->assertSame(0.0, RentalService::calculateRentalCost($minutes));
+        }
+    }
+
+    public function test_rental_uses_the_administrator_configured_block_rate(): void
+    {
+        SystemSetting::setValue('rentalRatePerBlock', '25');
+
+        $rental = $this->rentFor(21);
+
+        $this->assertSame(25.0, (float) $rental->ratePerBlock);
+        $this->assertSame(50.0, (float) $rental->totalFee);
+    }
+
+    public function test_return_settlement_uses_the_block_priced_booking_estimate(): void
+    {
+        $rental = $this->rentFor(21);
+        $admin = $this->makeAdmin();
+
+        $result = app(RentalService::class)->endRideAndSettle(
+            $rental,
+            $admin,
+            ['condition' => 'good']
+        );
+
+        $this->assertSame(60.0, (float) $result['fees']['baseFee']);
+        $this->assertSame(60.0, (float) $rental->fresh()->finalFee);
     }
 
     /**
@@ -278,9 +340,11 @@ class RiderRentalDurationMinutesTest extends TestCase
             $html,
             'the ceiling hint must name the 12 hour equivalent'
         );
+        $this->assertStringContainsString('₱30.00/20 min', $html);
+        $this->assertStringContainsString('Math.ceil(mins / rentalBlockMinutes) * rate', $html);
     }
 
-    public function test_rentals_are_charged_at_150_per_minute_without_rounding(): void
+    public function test_rentals_use_started_block_pricing(): void
     {
         $rental = $this->rentFor(20);
 

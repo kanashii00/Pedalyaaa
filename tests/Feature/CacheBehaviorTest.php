@@ -198,21 +198,21 @@ class CacheBehaviorTest extends TestCase
 
     public function test_system_setting_is_cached_and_invalidated_on_write(): void
     {
-        $this->assertFalse(Cache::has(CacheRegistry::settingKey('rentalRatePerHour')));
+        $this->assertFalse(Cache::has(CacheRegistry::settingKey('rentalRatePerBlock')));
 
-        $this->assertSame(15, SystemSetting::getValue('rentalRatePerHour', 15));
-        $this->assertTrue(Cache::has(CacheRegistry::settingKey('rentalRatePerHour')));
+        $this->assertSame(30, SystemSetting::getValue('rentalRatePerBlock', 30));
+        $this->assertTrue(Cache::has(CacheRegistry::settingKey('rentalRatePerBlock')));
 
         $versionBefore = CacheRegistry::settingsVersion();
 
-        SystemSetting::setValue('rentalRatePerHour', '25');
+        SystemSetting::setValue('rentalRatePerBlock', '25');
 
         // Version bumped, so the key under the new version is not cached and
         // the fresh value is returned (and then re-cached).
         $this->assertGreaterThan($versionBefore, CacheRegistry::settingsVersion());
-        $this->assertFalse(Cache::has(CacheRegistry::settingKey('rentalRatePerHour')));
-        $this->assertSame('25', SystemSetting::getValue('rentalRatePerHour', 15));
-        $this->assertTrue(Cache::has(CacheRegistry::settingKey('rentalRatePerHour')));
+        $this->assertFalse(Cache::has(CacheRegistry::settingKey('rentalRatePerBlock')));
+        $this->assertSame('25', SystemSetting::getValue('rentalRatePerBlock', 30));
+        $this->assertTrue(Cache::has(CacheRegistry::settingKey('rentalRatePerBlock')));
     }
 
     public function test_user_summary_isolated_per_user_and_invalidated_on_user_change(): void

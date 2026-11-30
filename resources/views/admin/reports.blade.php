@@ -935,14 +935,16 @@ function renderRentalTable(records, page) {
     var pageRecords = records.slice(start, start + _pageSize);
     var html = '<div class="table-responsive"><table class="admin-table"><thead><tr>'
         + '<th>Rental ID</th><th>Rider</th><th>Bicycle</th><th>Start</th><th>End</th>'
-        + '<th>Duration</th><th>Rate/Hr</th><th>Fee</th><th>Payment</th><th>Pay Status</th><th>Status</th><th></th>'
+        + '<th>Duration</th><th>Rate</th><th>Fee</th><th>Payment</th><th>Pay Status</th><th>Status</th><th></th>'
         + '</tr></thead><tbody>';
     if (pageRecords.length === 0) html += '<tr><td colspan="12" class="text-center text-muted py-4">No rentals found</td></tr>';
     pageRecords.forEach(function (r, idx) {
         var startT = r.startTime ? new Date(r.startTime).toLocaleString() : '-';
         var endT = r.endTime ? new Date(r.endTime).toLocaleString() : '-';
         var dur = r.durationMinutes ? Math.floor(r.durationMinutes / 60) + 'h ' + (r.durationMinutes % 60) + 'm' : '-';
-        var rate = '\u20B1' + Number(r.ratePerHour || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
+        var rateValue = r.ratePerBlock !== null && r.ratePerBlock !== undefined ? r.ratePerBlock : r.ratePerHour;
+        var rate = '\u20B1' + Number(rateValue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })
+            + (r.ratePerBlock !== null && r.ratePerBlock !== undefined ? ' /20 min' : ' /hour');
         var fee = '\u20B1' + Number(r.totalFee || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
         var statusClass = 'secondary';
         if (r.status === 'active') statusClass = 'success';
@@ -1346,7 +1348,8 @@ function viewRentalDetail(index) {
             row('Bicycle Name', esc(bikeName || '—'))
             + row('Serial Number', esc(bikeSerial || '—'), true))
         + section('bi-cash-coin', 'Payment Summary',
-            row('Hourly Rate', '<span class="rd-num">' + esc(fmtMoney(r.ratePerHour)) + '</span>')
+            row('Rental Rate', '<span class="rd-num">' + esc(fmtMoney(r.ratePerBlock !== null && r.ratePerBlock !== undefined ? r.ratePerBlock : r.ratePerHour))
+                + (r.ratePerBlock !== null && r.ratePerBlock !== undefined ? ' /20 min' : ' /hour') + '</span>')
             + row('Base Fee', '<span class="rd-num">' + esc(fmtMoney(baseFee)) + '</span>')
             + (lateFee > 0 ? row('Late Fees', '<span class="rd-num">' + esc(fmtMoney(lateFee)) + '</span>') : '')
             + row('Payment Method', esc(method || '—'))
@@ -1507,7 +1510,7 @@ function doPrintReport(type) {
                 + '<td>\u20B1' + spent.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</td></tr>';
         });
     } else if (type === 'rental') {
-        headers = '<th>Rental ID</th><th>Rider</th><th>Bicycle</th><th>Start</th><th>End</th><th>Duration</th><th>Rate/Hr</th><th>Fee</th><th>Payment</th><th>Pay Status</th><th>Status</th>';
+        headers = '<th>Rental ID</th><th>Rider</th><th>Bicycle</th><th>Start</th><th>End</th><th>Duration</th><th>Rate</th><th>Fee</th><th>Payment</th><th>Pay Status</th><th>Status</th>';
         records.forEach(function (r) {
             var dur = r.durationMinutes ? Math.floor(r.durationMinutes / 60) + 'h ' + (r.durationMinutes % 60) + 'm' : '-';
             rows += '<tr><td>' + esc(r.rentalId || r.id) + '</td><td>' + esc((r.rider && r.rider.name) || r.riderName || '-') + '</td>'
@@ -1515,7 +1518,9 @@ function doPrintReport(type) {
                 + '<td>' + (r.startTime ? new Date(r.startTime).toLocaleString() : '-') + '</td>'
                 + '<td>' + (r.endTime ? new Date(r.endTime).toLocaleString() : '-') + '</td>'
                 + '<td>' + dur + '</td>'
-                + '<td>\u20B1' + Number(r.ratePerHour || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</td>'
+                + '<td>\u20B1' + Number(r.ratePerBlock !== null && r.ratePerBlock !== undefined ? r.ratePerBlock : (r.ratePerHour || 0))
+                    .toLocaleString(undefined, { minimumFractionDigits: 2 })
+                    + (r.ratePerBlock !== null && r.ratePerBlock !== undefined ? ' /20 min' : ' /hour') + '</td>'
                 + '<td>\u20B1' + Number(r.totalFee || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</td>'
                 + '<td>' + esc(r.paymentMethod || '-') + '</td>'
                 + '<td>' + esc(r.paymentStatus || '-') + '</td>'

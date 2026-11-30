@@ -71,7 +71,16 @@ class AdminPaymentTest extends TestCase
             ->assertJsonPath('message', 'Payment initiated successfully')
             ->assertJsonPath('checkoutUrl', 'https://checkout.example/123');
 
-        $this->assertDatabaseHas('payments', ['userId' => $rider->id, 'totalAmount' => 105, 'paymongoCheckoutUrl' => 'https://checkout.example/123']);
+        $this->assertDatabaseHas('payments', [
+            'userId' => $rider->id,
+            'amount' => 180,
+            'totalAmount' => 185,
+            'paymongoCheckoutUrl' => 'https://checkout.example/123',
+        ]);
+
+        $payment = Payment::where('userId', $rider->id)->firstOrFail();
+        $this->assertSame(30.0, (float) $payment->paymentDetails['rental_pricing']['rental_rate_per_block']);
+        $this->assertSame(180.0, (float) $payment->paymentDetails['rental_pricing']['rental_base_amount']);
     }
 
     public function test_create_with_card_creates_payment_intent(): void
@@ -96,7 +105,12 @@ class AdminPaymentTest extends TestCase
             ->assertOk()
             ->assertJsonPath('checkoutUrl', null);
 
-        $this->assertDatabaseHas('payments', ['userId' => $rider->id, 'paymongoPaymentId' => 'pi_123']);
+        $this->assertDatabaseHas('payments', [
+            'userId' => $rider->id,
+            'amount' => 90,
+            'totalAmount' => 90,
+            'paymongoPaymentId' => 'pi_123',
+        ]);
     }
 
     public function test_create_unavailable_bicycle_rejected(): void
@@ -156,7 +170,16 @@ class AdminPaymentTest extends TestCase
             'paymongoPaymentId' => 'cs_verify',
             'paymentMethod' => 'gcash',
             'status' => 'pending',
-            'totalAmount' => 100,
+            'amount' => 180,
+            'totalAmount' => 180,
+            'paymentDetails' => [
+                'rental_pricing' => [
+                    'rental_duration_hours' => 2,
+                    'rental_duration_minutes' => 120,
+                    'rental_rate_per_block' => 30,
+                    'rental_base_amount' => 180,
+                ],
+            ],
         ]);
 
         Http::fake([
@@ -172,6 +195,8 @@ class AdminPaymentTest extends TestCase
 
         $this->assertSame('paid', $payment->fresh()->status);
         $this->assertNotNull($payment->fresh()->rentalId);
+        $this->assertSame(30.0, (float) $payment->fresh()->rental->ratePerBlock);
+        $this->assertSame(180.0, (float) $payment->fresh()->rental->totalFee);
     }
 
     public function test_verify_without_paymongo_id_rejected(): void

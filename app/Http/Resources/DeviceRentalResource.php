@@ -101,6 +101,7 @@ class DeviceRentalResource extends JsonResource
             'progressPercent' => $clock['progressPercent'],
 
             'ratePerHour' => $clock['ratePerHour'],
+            'ratePerBlock' => $clock['ratePerBlock'],
             'projectedBaseFee' => $clock['projectedBaseFee'],
 
             'penalty' => [

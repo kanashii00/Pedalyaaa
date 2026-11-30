@@ -390,6 +390,7 @@ class ReportTableBuilderTest extends TestCase
                     'endTime' => Carbon::parse('2026-03-01 11:00:00'),
                     'durationMinutes' => 60,
                     'ratePerHour' => 15.00,
+                    'ratePerBlock' => 30.00,
                     'totalFee' => 15.00,
                     'paymentMethod' => 'cash',
                     'paymentStatus' => 'paid',
@@ -400,11 +401,12 @@ class ReportTableBuilderTest extends TestCase
 
         [$headers, $rows] = $this->builder->tableData('rental', $report);
 
-        $this->assertSame(['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate/Hour', 'Fee', 'Payment Method', 'Payment', 'Status'], $headers);
+        $this->assertSame(['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate', 'Fee', 'Payment Method', 'Payment', 'Status'], $headers);
         $this->assertCount(1, $rows);
         $this->assertSame('REN-20260301-001', $rows[0][0]);
         $this->assertSame('Rental Rider', $rows[0][1]);
         $this->assertSame('Rental Bike', $rows[0][2]);
+        $this->assertSame('₱30.00 /20 min', $rows[0][6]);
         $this->assertSame('cash', $rows[0][8]);
         $this->assertSame('completed', $rows[0][10]);
     }

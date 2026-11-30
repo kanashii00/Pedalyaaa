@@ -203,19 +203,22 @@ class Bicycle extends Model
     }
 
     /**
-     * Rate a rental is actually billed at.
-     *
-     * The column is NOT NULL, but a row written before that constraint existed
-     * can still carry nothing. The Rent page and RentalService both read the rate
-     * through here, so the estimate a rider is shown can never disagree with the
-     * amount charged, and a missing rate can never reach the page as null or
-     * NaN. A stored 0 is left alone: it is a deliberate value, not a gap.
+     * Legacy hourly-equivalent rate retained for older API and database fields.
+     * Actual rental pricing is global and configured per started 20-minute block.
      */
     public function rentableHourlyRate(): float
     {
-        return $this->hourlyRate !== null
-            ? (float) $this->hourlyRate
-            : (float) config('services.rental.rate_per_hour', 15.00);
+        return $this->rentableRatePerBlock() * 3;
+    }
+
+    public function rentableRatePerBlock(): float
+    {
+        $ratePerBlock = \App\Models\SystemSetting::getValue(
+            'rentalRatePerBlock',
+            config('services.rental.rate_per_block', 30.00)
+        );
+
+        return is_numeric($ratePerBlock) ? (float) $ratePerBlock : 30.00;
     }
 
     public function scopeAvailable(Builder $query): Builder

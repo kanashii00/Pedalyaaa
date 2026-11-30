@@ -145,6 +145,7 @@ class ReportTableBuilder
     {
         $rows = [];
         foreach ($report['data'] as $rental) {
+            $ratePerBlock = $rental->ratePerBlock ?? null;
             $rows[] = [
                 $rental->rentalId,
                 $rental->rider?->name ?? $rental->riderName,
@@ -152,7 +153,10 @@ class ReportTableBuilder
                 $this->formatTimestamp($rental->startTime),
                 $this->formatTimestamp($rental->endTime),
                 $rental->durationMinutes ?? 0,
-                (float) ($rental->ratePerHour ?? 0),
+                '₱'.number_format(
+                    (float) ($ratePerBlock ?? $rental->ratePerHour ?? 0),
+                    2
+                ).($ratePerBlock !== null ? ' /20 min' : ' /hour'),
                 (float) $rental->totalFee,
                 $rental->paymentMethod ?? '—',
                 $rental->paymentStatus,
@@ -160,7 +164,7 @@ class ReportTableBuilder
             ];
         }
 
-        return [['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate/Hour', 'Fee', 'Payment Method', 'Payment', 'Status'], $rows];
+        return [['Rental ID', 'Rider', 'Bicycle', 'Start', 'End', 'Duration (min)', 'Rate', 'Fee', 'Payment Method', 'Payment', 'Status'], $rows];
     }
 
     private function locationLabel(mixed $gpsLocation): string

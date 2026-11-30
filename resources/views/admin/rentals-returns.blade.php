@@ -782,7 +782,13 @@
                             </td>
                             <td>
                                 <div class="rv-fee">&#8369;{{ number_format($rental->finalFee ?? $rental->totalFee ?? 0, 2) }}</div>
-                                <div class="rv-fee__sub">&#8369;{{ number_format($rental->ratePerHour ?? 0, 2) }}/hr</div>
+                                <div class="rv-fee__sub">
+                                    @if($rental->ratePerBlock !== null)
+                                        &#8369;{{ number_format($rental->ratePerBlock, 2) }}/20 min
+                                    @else
+                                        &#8369;{{ number_format($rental->ratePerHour ?? 0, 2) }}/hr
+                                    @endif
+                                </div>
                             </td>
                             <td>
                                 @if($rental->paymentMethod === 'gcash')
@@ -863,7 +869,8 @@
                                             'inspector' => $rental->returnInspectedBy ?? '',
                                             'condition' => $rental->returnCondition ? ucfirst(str_replace('_', ' ', $rental->returnCondition)) : '',
                                             'duration'  => $durLabel ?? '',
-                                            'rate'      => number_format((float) ($rental->ratePerHour ?? 0), 2),
+                                            'rate'      => number_format((float) ($rental->ratePerBlock ?? $rental->ratePerHour ?? 0), 2),
+                                            'rateUnit'  => $rental->ratePerBlock !== null ? '/20 min' : '/hour',
                                             'finalFee'  => number_format((float) ($rental->finalFee ?? $rental->totalFee ?? 0), 2),
                                             'hasExtra'  => $retOverdueFee > 0,
                                             'extraFee'  => number_format($retOverdueFee, 2),
@@ -889,7 +896,8 @@
                                                 data-rental-code="{{ $rental->rentalId }}"
                                                 data-rider="{{ $rental->rider->name ?? $rental->riderName ?? 'Unknown' }}"
                                                 data-bike="{{ $rental->bicycle->name ?? $rental->bicycleName ?? 'Unknown' }}"
-                                                data-rate="{{ (float) ($rental->ratePerHour ?? 0) }}"
+                                                data-rate-per-block="{{ $rental->ratePerBlock !== null ? (float) $rental->ratePerBlock : '' }}"
+                                                data-fallback-rate-per-block="{{ (float) $rentalRatePerBlock }}"
                                                 data-base="{{ $rental->totalFee !== null ? (float) $rental->totalFee : '' }}"
                                                 data-start="{{ $rental->startTime?->toIso8601String() }}"
                                                 data-expected-end="{{ $rental->expectedEndTime?->toIso8601String() }}"
@@ -914,7 +922,8 @@
                                                 'startIso'  => $rental->startTime?->toIso8601String() ?? '',
                                                 'hasEnd'    => (bool) $rental->endTime,
                                                 'duration'  => $durLabel,
-                                                'rate'      => number_format((float) ($rental->ratePerHour ?? 0), 2),
+                                                'rate'      => number_format((float) ($rental->ratePerBlock ?? $rental->ratePerHour ?? 0), 2),
+                                                'rateUnit'  => $rental->ratePerBlock !== null ? '/20 min' : '/hour',
                                                 'total'     => number_format((float) ($rental->finalFee ?? $rental->totalFee ?? 0), 2),
                                                 'method'    => $rental->paymentMethod === 'gcash' ? 'GCash' : 'Cash',
                                                 'payStatus' => ucfirst($rental->paymentStatus ?? 'Paid'),
@@ -1026,8 +1035,9 @@
                     <div class="rv-panel__label"><i class="bi bi-cash-coin"></i>Fees &amp; Inspection</div>
                     <div class="rv-fees">
                         <div class="rv-tile">
-                            <div class="rv-tile__label">Hourly Rate</div>
+                            <div class="rv-tile__label">Rate</div>
                             <div class="rv-tile__value" id="rdRate">—</div>
+                            <small id="rdRateUnit"></small>
                         </div>
                         <div class="rv-tile">
                             <div class="rv-tile__label">Additional</div>
@@ -1185,7 +1195,7 @@
                         <div class="rcpt-kv"><dt>Start</dt><dd id="rcptStart">&mdash;</dd></div>
                         <div class="rcpt-kv"><dt>Returned</dt><dd id="rcptEnd">&mdash;</dd></div>
                         <div class="rcpt-kv"><dt>Duration</dt><dd id="rcptDuration">&mdash;</dd></div>
-                        <div class="rcpt-kv"><dt>Rate</dt><dd>&#8369;<span id="rcptRate">0.00</span> / hour</dd></div>
+                        <div class="rcpt-kv"><dt>Rate</dt><dd>&#8369;<span id="rcptRate">0.00</span> <span id="rcptRateUnit">/20 min</span></dd></div>
                     </dl>
                 </div>
                 {{-- Ride extensions: shown only when the rider bought extra time,
@@ -1286,6 +1296,7 @@ document.addEventListener('DOMContentLoaded', function () {
         rdRow('rowRdOverdueDur', d.isOverdue && !!d.overdueDur);
         rdRow('rowRdProcessed', !d.isPending);
         rdSet('rdRate', d.rate ? '\u20B1' + d.rate : '');
+        rdSet('rdRateUnit', d.rateUnit || '');
         rdSet('rdExtra', d.hasExtra ? '\u20B1' + d.extraFee : '');
         rdSet('rdFinal', d.finalFee ? '\u20B1' + d.finalFee : '');
         rdSet('rdPaid', d.hasPayment ? '\u20B1' + d.amountPaid : '');
@@ -1391,14 +1402,14 @@ document.addEventListener('DOMContentLoaded', function () {
     // from the stored Estimated Cost + the stored return deadline + the
     // submitted return timestamp, so a tampered preview total can never
     // become the charged amount.
-    // Base Fee rule: always the rental's STORED Estimated Cost (e.g. ₱15.00
-    // for a one-minute rental), never recomputed from elapsed time.
+    // The saved booking estimate remains the payable base. Rows without a
+    // positive estimate use elapsed minutes and the applicable block rate.
     // Penalty rule: PHP 20 for each COMPLETED 5-minute interval past the
     // stored deadline (1-4 min = 0, 5-9 = 1x, 10-14 = 2x, 15-19 = 3x).
     // On time / early => 0. Final = Base + Late. The stored base and the
     // stored deadline are only ever read here, never written.
     function computeFees(p) {
-        const rate = p.rate;
+        const ratePerBlock = p.ratePerBlock;
         const startIso = p.startIso || p.start;
         const expectedIso = p.expectedIso || p.expected;
         const endIso = p.endIso || p.end;
@@ -1407,7 +1418,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const rawStoredBase = (p.base !== undefined && p.base !== null && p.base !== ''
             ? p.base
             : (p.storedBase !== undefined ? p.storedBase : null));
-        const ratePhp = numberOr(rate, 0);
+        const ratePhp = numberOr(
+            ratePerBlock,
+            numberOr(p.fallbackRatePerBlock, 0)
+        );
         // Empty datetime-local means "now", matching the backend default when
         // return_time is omitted. An unparseable value falls back to now so
         // the preview never renders NaN; backend validation still rejects it.
@@ -1420,24 +1434,21 @@ document.addEventListener('DOMContentLoaded', function () {
         if (isNaN(end.getTime())) end = new Date();
         let start = new Date(startIso);
         if (isNaN(start.getTime())) start = new Date(end.getTime());
-        // Duration is display metadata only when a stored deadline is in force;
-        // otherwise it still drives the legacy elapsed-time base below, matching
-        // the backend settlement exactly.
-        const durMin = Math.max(Math.floor((end - start) / 60000), 0);
+        // The server also rounds any elapsed seconds up to the next whole minute.
+        const durMin = Math.ceil(Math.max((end - start) / 60000, 0));
         const hasStoredBase = rawStoredBase !== null
             && rawStoredBase !== undefined
             && rawStoredBase !== ''
             && !isNaN(Number(rawStoredBase))
             && Number(rawStoredBase) > 0;
-        // Base Fee = the rental's saved Estimated Cost, always. A late return
-        // must never reprice the base; only legacy rows without a positive
-        // saved estimate fall back to elapsed time (exactly like the backend).
+        // Preserve the saved booking estimate. Legacy rows without one fall
+        // back to elapsed time and the saved/current block rate.
         let base;
         if (hasStoredBase) {
             base = Math.round(Math.max(Number(rawStoredBase), 0) * 100) / 100;
         } else {
-            const hours = Math.max(Math.ceil(durMin / 60), 1);
-            base = Math.round(hours * ratePhp * 100) / 100;
+            const blocks = Math.ceil(durMin / 20);
+            base = Math.round(blocks * ratePhp * 100) / 100;
         }
         // Same floor the settlement applies to an extended ride: the extra time
         // the rider bought is always charged, even when they return early.
@@ -1490,11 +1501,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!method) {
                 payNode.textContent = '\u2014';
             } else if (method === 'cash') {
-                // Cash rentals are marked paid at the counter when the ride
-                // starts, so only an additional late fee is collected here.
-                payNode.textContent = f.penalty > 0
-                    ? 'Cash \u00B7 collect ' + money(f.penalty) + ' late fee on return'
-                    : 'Cash \u00B7 fully paid';
+                payNode.textContent = 'Cash \u00B7 collect ' + money(f.total) + ' on return';
             } else {
                 const label = method === 'gcash' ? 'GCash' : method.replace(/_/g, ' ');
                 const due = Math.max(Math.round((f.total - paid) * 100) / 100, 0);
@@ -1508,7 +1515,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // The stored deadline and base fee are never mutated by the dialog.
     function prPreviewParams() {
         return {
-            rate: prReturnTime.dataset.rate,
+            ratePerBlock: prReturnTime.dataset.ratePerBlock,
+            fallbackRatePerBlock: prReturnTime.dataset.fallbackRatePerBlock,
             // Blank/zero means "no positive saved estimate" so the preview
             // uses the same elapsed fallback as legacy settlement.
             base: prReturnTime.dataset.base !== '' ? prReturnTime.dataset.base : null,
@@ -1601,7 +1609,8 @@ document.addEventListener('DOMContentLoaded', function () {
             prReturnTime.value = fmtLocal(estimatedServerNow);
             prReturnTime.dataset.default = prReturnTime.value;
 
-            prReturnTime.dataset.rate = this.dataset.rate || '';
+            prReturnTime.dataset.ratePerBlock = this.dataset.ratePerBlock || '';
+            prReturnTime.dataset.fallbackRatePerBlock = this.dataset.fallbackRatePerBlock || '';
             prReturnTime.dataset.base = this.dataset.base || '';
             prReturnTime.dataset.start = this.dataset.start || '';
             prReturnTime.dataset.expected = this.dataset.expectedEnd || '';
@@ -1708,7 +1717,7 @@ document.addEventListener('DOMContentLoaded', function () {
         set('rcptRiderName', d.rider); set('rcptRiderContact', d.email);
         set('rcptBikeName', d.bike); set('rcptBikeSub', 'Serial: ' + d.serial);
         set('rcptStart', d.start); set('rcptEnd', d.hasEnd ? d.end : 'In progress');
-        set('rcptDuration', d.duration || '—'); set('rcptRate', d.rate); set('rcptTotal', d.total);
+        set('rcptDuration', d.duration || '—'); set('rcptRate', d.rate); set('rcptRateUnit', d.rateUnit || '/20 min'); set('rcptTotal', d.total);
         set('rcptMethod', d.method); set('rcptPayStatus', d.payStatus);
         paintExtensions(d);
         el('rcptRideChip').className = 'rcpt-chip rcpt-chip--green';

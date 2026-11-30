@@ -559,7 +559,7 @@
                             </td>
                             <td>
                                 <div class="rv-fee">&#8369;{{ number_format($rental->totalFee ?? 0, 2) }}</div>
-                                <div class="rv-fee__sub">&#8369;{{ number_format($rental->ratePerHour ?? 0, 2) }}/hr</div>
+                                <div class="rv-fee__sub">&#8369;{{ number_format($rental->ratePerBlock ?? $rentalRatePerBlock, 2) }}/20 min</div>
                             </td>
                             <td>
                                 @if($rental->paymentMethod === 'gcash')
@@ -619,7 +619,7 @@
                                             'email'     => $rental->rider->email ?? $rental->riderEmail ?? '',
                                             'bike'      => $rental->bicycle->name ?? $rental->bicycleName ?? 'Unknown',
                                             'serial'    => $rental->bicycle->serialNumber ?? $rental->bicycleSerial ?? '',
-                                            'bikeRate'  => number_format((float) ($rental->bicycle->hourlyRate ?? $rental->ratePerHour ?? 0), 2),
+                                            'bikeRate'  => number_format((float) ($rental->ratePerBlock ?? $rentalRatePerBlock), 2),
                                             'start'     => $rental->startTime?->format('M d, Y h:i A') ?? '',
                                             'submitted' => $rental->returnRequestedAt?->format('M d, Y h:i A') ?? '',
                                             'deadline'  => $rental->returnDeadline?->format('M d, Y h:i A') ?? '',
@@ -631,7 +631,7 @@
                                             'penaltyAccrued' => $rental->penaltyAccrued !== null ? number_format((float) $rental->penaltyAccrued, 2) : '',
                                             'duration'  => $durLabel ?? '',
                                             'created'   => $rental->created_at?->format('M d, Y h:i A') ?? '',
-                                            'rate'      => number_format((float) ($rental->ratePerHour ?? 0), 2),
+                                            'rate'      => number_format((float) ($rental->ratePerBlock ?? $rentalRatePerBlock), 2),
                                             'totalFee'  => number_format((float) ($rental->totalFee ?? 0), 2),
                                             'hasExt'    => (bool) $rental->hasRideExtensions(),
                                             'extText'   => $rental->hasRideExtensions()
@@ -796,7 +796,7 @@
                     <div class="rv-panel__label"><i class="bi bi-cash-coin"></i>Fees &amp; Payment</div>
                     <div class="rv-fees">
                         <div class="rv-tile">
-                            <div class="rv-tile__label">Hourly Rate</div>
+                            <div class="rv-tile__label">Rate Per 20 Minutes</div>
                             <div class="rv-tile__value" id="rdRate">—</div>
                         </div>
                         <div class="rv-tile">
@@ -966,7 +966,7 @@
         setText('rdRider', d.rider);
         setText('rdEmail', d.email);
         setText('rdBike', d.bike);
-        setText('rdBikeSub', (d.serial ? 'SN \u00B7 ' + d.serial : '') + (d.bikeRate ? ' \u00B7 \u20B1' + d.bikeRate + '/hour' : ''));
+        setText('rdBikeSub', (d.serial ? 'SN \u00B7 ' + d.serial : '') + (d.bikeRate ? ' \u00B7 \u20B1' + d.bikeRate + '/20 min' : ''));
         setText('rdId', d.id);
         setText('rdStart', d.start);
         setText('rdSubmittedAt', d.submitted);

@@ -27,6 +27,7 @@ class RentalResource extends JsonResource
             'startLocation'     => $this->startLocation,
             'endLocation'       => $this->endLocation,
             'ratePerHour'       => $this->ratePerHour,
+            'ratePerBlock'      => $this->ratePerBlock,
             'totalFee'          => $this->totalFee,
             'durationMinutes'   => $this->durationMinutes,
             'durationFormatted' => $this->durationFormatted,

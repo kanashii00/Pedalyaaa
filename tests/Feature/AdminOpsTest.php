@@ -47,6 +47,8 @@ class AdminOpsTest extends TestCase
         $this->adminAuth();
         $this->get(route('admin.settings.index'))
             ->assertOk()
+            ->assertSee('rentalRatePerBlock')
+            ->assertSee('Rental Rate Per 20-Minute Block')
             ->assertDontSee('lateReturnPenaltyPerHour');
     }
 
@@ -81,7 +83,7 @@ class AdminOpsTest extends TestCase
 
         $this->put(route('admin.settings.update'), [
             'companyName' => 'Pedalya Corp',
-            'rentalRatePerHour' => 25,
+            'rentalRatePerBlock' => 25,
             'geofenceEnabled' => true,
             'geofenceCenterLat' => 7.0990,
             'geofenceCenterLng' => 125.6470,
@@ -90,6 +92,10 @@ class AdminOpsTest extends TestCase
         ])->assertOk()->assertJson(['message' => 'Settings updated successfully.']);
 
         $this->assertDatabaseHas('system_settings', ['key' => 'companyName']);
+        $this->assertSame(
+            '25',
+            (string) \App\Models\SystemSetting::getValue('rentalRatePerBlock')
+        );
         $this->assertDatabaseHas('geofences', ['isActive' => true, 'radius' => 500]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'system_settings_updated']);
     }
@@ -114,8 +120,8 @@ class AdminOpsTest extends TestCase
     public function test_settings_update_validation_error(): void
     {
         $this->adminAuth();
-        $this->put(route('admin.settings.update'), ['rentalRatePerHour' => -5])
-            ->assertSessionHasErrors('rentalRatePerHour');
+        $this->put(route('admin.settings.update'), ['rentalRatePerBlock' => -5])
+            ->assertSessionHasErrors('rentalRatePerBlock');
     }
 
     // ---- Accidents ----

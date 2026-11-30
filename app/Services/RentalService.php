@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Log;
 
 class RentalService
 {
-    /** Pedalya rental price: ₱30 per 20 minutes, billed proportionally. */
-    public const RENTAL_RATE_PER_MINUTE = 1.50;
+    public const RENTAL_BLOCK_MINUTES = 20;
+    public const RENTAL_RATE_PER_BLOCK = 30.00;
     public const RENTAL_RATE_PER_HOUR = 90.00;
     public const RETURN_GRACE_SECONDS = 300;
     public const PENALTY_INTERVAL_SECONDS = 300;
@@ -51,16 +51,15 @@ protected MaintenanceService $maintenanceService;
             throw new RentalException('The rental duration must be between 1 and 720 minutes.');
         }
 
-        // This is deliberately independent of bicycle.hourlyRate: Pedalya
-        // charges ₱1.50 for every minute (₱30 / 20 min) with no hourly
-        // rounding. Store its hourly equivalent for legacy reporting fields.
-        $ratePerHour = self::RENTAL_RATE_PER_HOUR;
+        $ratePerBlock = $this->rentalRatePerBlock();
+        $ratePerHour = $ratePerBlock * (60 / self::RENTAL_BLOCK_MINUTES);
         $chargedHours = max((int) ceil($durationMinutes / 60), 1);
-        $totalFee = round($durationMinutes * self::RENTAL_RATE_PER_MINUTE, 2);
+        $totalFee = self::calculateRentalCost($durationMinutes, $ratePerBlock);
         $durationFormatted = $this->formatDuration($durationMinutes);
 
         $pricing = [
             'ratePerHour' => $ratePerHour,
+            'ratePerBlock' => $ratePerBlock,
             'chargedHours' => $chargedHours,
             'totalFee' => $totalFee,
             'durationFormatted' => $durationFormatted,
@@ -225,6 +224,7 @@ protected MaintenanceService $maintenanceService;
     ): Rental {
         $isGcash = $paymentMethod === 'gcash';
         $ratePerHour = $pricing['ratePerHour'];
+        $ratePerBlock = $pricing['ratePerBlock'];
         $chargedHours = $pricing['chargedHours'];
         $totalFee = $pricing['totalFee'];
         $durationFormatted = $pricing['durationFormatted'];
@@ -258,6 +258,7 @@ protected MaintenanceService $maintenanceService;
             'status' => $isGcash ? 'pending' : 'active',
 
             'ratePerHour' => $ratePerHour,
+            'ratePerBlock' => $ratePerBlock,
             'totalFee' => $totalFee,
 
             'durationMinutes' => $durationMinutes,
@@ -776,7 +777,8 @@ protected MaintenanceService $maintenanceService;
         $fees = $this->calculateFees(
             ($rental->startTime ?? $asOf)->toDateTimeString(),
             $asOf->toDateTimeString(),
-            (float) $rental->ratePerHour
+            (float) $rental->ratePerHour,
+            $this->effectiveRatePerBlock($rental)
         );
 
         if ($rental->returnDeadline !== null) {
@@ -795,10 +797,8 @@ protected MaintenanceService $maintenanceService;
 
         $window = $deadlineTimestamp === null ? 0 : $deadlineTimestamp - $startTimestamp;
 
-        // Mirror settleRental(): the Base Fee is the rental's positive stored
-        // Estimated Cost, so the figure on the bicycle display is the base fee
-        // that will land on the final charge. Only legacy rows with no positive
-        // estimate fall back to elapsed time.
+        // The saved estimate remains the payable base. Only legacy rows with
+        // no positive estimate fall back to elapsed time.
         $projectedBase = $this->baseFeeForRental($rental, $fees);
 
         return [
@@ -819,6 +819,7 @@ protected MaintenanceService $maintenanceService;
                 ? (int) min(100, max(0, (int) floor($elapsedSeconds / $window * 100)))
                 : null,
             'ratePerHour' => (float) $rental->ratePerHour,
+            'ratePerBlock' => $this->effectiveRatePerBlock($rental),
             'projectedBaseFee' => $projectedBase,
             'penaltyBasis' => $penaltyBasis,
             'projectedPenalty' => round($projectedPenalty, 2),
@@ -1019,18 +1020,14 @@ protected MaintenanceService $maintenanceService;
             Rental::CONDITION_NEEDS_MAINTENANCE,
         ], true) ? $input['condition'] : Rental::CONDITION_GOOD;
 
-        // The Base Fee is ALWAYS the rental's positive stored Estimated Cost
-        // (totalFee written at booking time, already including any extension
-        // fees). It is never recomputed from elapsed time, so a one-minute
-        // rental keeps its ₱15.00 base even when the actual return lands hours
-        // later. A legacy zero/null estimate keeps the elapsed fallback.
+        // The saved booking estimate remains authoritative at settlement.
         //
         // A late-return penalty is calculated separately against the STORED
         // return deadline. The default rule charges PHP 20 for every COMPLETED
         // 5-minute interval past it (1-4:59 min = 0; 5-9:59 = one interval;
         // Final = Base + Late). Rentals that reached awaiting_return without a
         // deadline keep the legacy expected-end-time surcharge for backward
-        // compatibility, but their Base Fee still stays the saved estimate.
+        // compatibility. It remains separate from the rental block charge.
         //
         // Everything is derived here from the submitted return timestamp, never
         // from the frontend preview. The stored deadline is never mutated, and
@@ -1103,9 +1100,8 @@ protected MaintenanceService $maintenanceService;
                 // Never overwrite the moment the rider actually asked to
                 // return; only stamp it when nobody got there first.
                 'returnRequestedAt' => $locked->returnRequestedAt ?? $returnTime,
-                // totalFee is the original saved Estimated Cost (including any
-                // bought extension), never the final charge. Keeping it intact
-                // makes Base Fee immutable across settlement and reporting.
+                // totalFee preserves the booking estimate and any purchased
+                // extension; finalFee adds any separate late penalty.
                 'finalFee' => $freshFinal,
                 'overdueFee' => $freshPenalty,
                 'penaltyAccrued' => $freshPenalty,
@@ -1187,9 +1183,8 @@ protected MaintenanceService $maintenanceService;
     /**
      * The single canonical fee calculation used when a rental is settled.
      *
-     * Base Fee is the saved Estimated Cost. Late Penalty is derived from the
-     * stored deadline (or the legacy expected-end surcharge when no deadline
-     * exists). Final Fee is always Base + Late.
+     * Base Fee is the saved booking estimate. Late Penalty is derived
+     * separately from the stored deadline. Final Fee is always Base + Late.
      *
      * @return array{
      *     fees: array<string, mixed>,
@@ -1203,7 +1198,8 @@ protected MaintenanceService $maintenanceService;
         $fees = $this->calculateFees(
             ($rental->startTime ?? $returnTime)->toDateTimeString(),
             $returnTime->toDateTimeString(),
-            (float) $rental->ratePerHour
+            (float) $rental->ratePerHour,
+            $this->effectiveRatePerBlock($rental)
         );
 
         $baseFee = $this->baseFeeForRental($rental, $fees);
@@ -1218,11 +1214,10 @@ protected MaintenanceService $maintenanceService;
     }
 
     /**
-     * Base Fee = the Estimated Cost saved on the rental.
-     *
-     * Settlement must never reprice the base from elapsed time; only a legacy
-     * row with no positive stored estimate falls back to the elapsed-time
-     * figure so old records remain settleable.
+     * Settlement preserves the saved booking estimate. Only a legacy row with
+     * no positive estimate falls back to elapsed time, using its saved block
+     * rate or the current configured rate. An extension remains a purchased-
+     * time floor.
      */
     private function baseFeeForRental(Rental $rental, array $fees): float
     {
@@ -1704,8 +1699,8 @@ protected MaintenanceService $maintenanceService;
     /**
      * Extend an ongoing (or just-expired) ride by buying extra time.
      *
-     * The extension is priced with the same proportional ₱1.50-per-minute
-     * rule as the base fee and lands on the
+     * The extension uses the same started-20-minute-block price as the base
+     * fee and lands on the
      * rental's running total, so the fee the rider is shown is the fee that
      * settles at return. The expected end time (and any return deadline that
      * is already in force) is pushed forward by the same minutes, the rental
@@ -1717,17 +1712,12 @@ protected MaintenanceService $maintenanceService;
     {
         $extraMinutes = max(1, $extraMinutes);
 
-        $chargedHours = max((int) ceil($extraMinutes / 60), 1);
-        $fee = round($extraMinutes * self::RENTAL_RATE_PER_MINUTE, 2);
-
         $maxHours = max(1, (int) SystemSetting::getValue('rentalMaxDurationHours', 12));
         $maxMinutes = $maxHours * 60;
 
-        $rental = DB::transaction(function () use (
+        [$rental, $fee] = DB::transaction(function () use (
             $rental,
             $extraMinutes,
-            $fee,
-            $chargedHours,
             $maxHours,
             $maxMinutes,
             $actor
@@ -1761,6 +1751,15 @@ protected MaintenanceService $maintenanceService;
             }
 
             $totalMinutes = (int) $locked->durationMinutes + $extraMinutes;
+            $ratePerBlock = $this->effectiveRatePerBlock($locked);
+            $fee = self::extensionCostForMinutes(
+                (int) $locked->durationMinutes,
+                $extraMinutes,
+                $ratePerBlock,
+                (float) ($locked->totalFee ?? 0)
+            );
+            $chargedHours = max((int) ceil($totalMinutes / 60), 1);
+            $newTotalFee = round((float) ($locked->totalFee ?? 0) + $fee, 2);
 
             $log = array_values($locked->extensions ?? []);
             $log[] = [
@@ -1768,6 +1767,7 @@ protected MaintenanceService $maintenanceService;
                 'minutes' => $extraMinutes,
                 'fee' => $fee,
                 'chargedHours' => $chargedHours,
+                'ratePerBlock' => $ratePerBlock,
                 'at' => Carbon::now()->toIso8601String(),
                 'newExpectedEnd' => $newEnd->toIso8601String(),
                 'by' => $actor?->name ?? 'rider',
@@ -1791,8 +1791,9 @@ protected MaintenanceService $maintenanceService;
 
                 'durationMinutes' => $totalMinutes,
                 'durationFormatted' => $this->formatDuration($totalMinutes),
-                'chargedHours' => (int) $locked->chargedHours + $chargedHours,
-                'totalFee' => round((float) $locked->totalFee + $fee, 2),
+                'chargedHours' => $chargedHours,
+                'ratePerBlock' => $ratePerBlock,
+                'totalFee' => $newTotalFee,
 
                 'extensionCount' => (int) $locked->extensionCount + 1,
                 'extendedMinutes' => (int) $locked->extendedMinutes + $extraMinutes,
@@ -1801,7 +1802,7 @@ protected MaintenanceService $maintenanceService;
                 'lastExtendedAt' => Carbon::now(),
             ]);
 
-            return $locked;
+            return [$locked, $fee];
         });
 
         $label = intdiv($extraMinutes, 60) . 'h ' . ($extraMinutes % 60) . 'm';
@@ -1991,14 +1992,21 @@ protected MaintenanceService $maintenanceService;
         return $this->expireDueRentals($asOf);
     }
 
-    public function calculateFees(string $startTime, ?string $endTime, float $ratePerHour): array
+    public function calculateFees(
+        string $startTime,
+        ?string $endTime,
+        float $ratePerHour,
+        ?float $ratePerBlock = null
+    ): array
     {
         $start = Carbon::parse($startTime);
         $end = $endTime ? Carbon::parse($endTime) : Carbon::now();
 
-        $durationMinutes = (int) $start->diffInMinutes($end);
-        $chargedHours = max((int) ceil($durationMinutes / 60), 1);
-        $totalFee = $durationMinutes * self::RENTAL_RATE_PER_MINUTE;
+        $elapsedSeconds = max(0, $end->getTimestamp() - $start->getTimestamp());
+        $durationMinutes = (int) ceil($elapsedSeconds / 60);
+        $ratePerBlock = $ratePerBlock ?? max(0, $ratePerHour / (60 / self::RENTAL_BLOCK_MINUTES));
+        $chargedHours = (int) ceil($durationMinutes / 60);
+        $totalFee = self::calculateRentalCost($durationMinutes, $ratePerBlock);
 
         $durationFormatted = $this->formatDuration($durationMinutes);
 
@@ -2007,14 +2015,74 @@ protected MaintenanceService $maintenanceService;
             'durationMinutes' => $durationMinutes,
             'durationFormatted' => $durationFormatted,
             'chargedHours' => $chargedHours,
-            'ratePerHour' => self::RENTAL_RATE_PER_HOUR,
+            'ratePerHour' => $ratePerBlock * (60 / self::RENTAL_BLOCK_MINUTES),
+            'ratePerBlock' => $ratePerBlock,
         ];
+    }
+
+    public function rentalRatePerBlock(): float
+    {
+        $configuredRate = SystemSetting::getValue(
+            'rentalRatePerBlock',
+            config('services.rental.rate_per_block', self::RENTAL_RATE_PER_BLOCK)
+        );
+
+        return is_numeric($configuredRate) && is_finite((float) $configuredRate) && (float) $configuredRate >= 0
+            ? (float) $configuredRate
+            : self::RENTAL_RATE_PER_BLOCK;
+    }
+
+    public static function calculateRentalCost(?int $durationMinutes, ?float $ratePerBlock = null): float
+    {
+        if ($durationMinutes === null || $durationMinutes <= 0) {
+            return 0.0;
+        }
+
+        $ratePerBlock = $ratePerBlock ?? self::RENTAL_RATE_PER_BLOCK;
+        if (! is_finite($ratePerBlock) || $ratePerBlock < 0) {
+            return 0.0;
+        }
+
+        $blocks = intdiv($durationMinutes + self::RENTAL_BLOCK_MINUTES - 1, self::RENTAL_BLOCK_MINUTES);
+
+        return round($blocks * $ratePerBlock, 2);
+    }
+
+    public static function extensionCostForMinutes(
+        ?int $currentDurationMinutes,
+        ?int $extraMinutes,
+        ?float $ratePerBlock,
+        float $currentFee = 0.0
+    ): float {
+        if ($currentDurationMinutes === null || $currentDurationMinutes < 0 || $extraMinutes === null || $extraMinutes <= 0) {
+            return 0.0;
+        }
+
+        $newTotal = self::calculateRentalCost($currentDurationMinutes + $extraMinutes, $ratePerBlock);
+
+        return round(max(0.0, $newTotal - max(0.0, $currentFee)), 2);
+    }
+
+    private function effectiveRatePerBlock(Rental $rental): float
+    {
+        return $rental->ratePerBlock !== null
+            ? (float) $rental->ratePerBlock
+            : $this->rentalRatePerBlock();
     }
 
     public function createRentalFromPaidPayment(Payment $payment): Rental
     {
-        $metadata = $payment->metadata ?? [];
+        $metadata = $payment->paymentDetails['rental_pricing'] ?? [];
         $durationHours = (int) ($metadata['rental_duration_hours'] ?? 1);
+        $durationMinutes = max(1, (int) ($metadata['rental_duration_minutes'] ?? ($durationHours * 60)));
+        $ratePerBlock = isset($metadata['rental_rate_per_block'])
+            && is_numeric($metadata['rental_rate_per_block'])
+            ? (float) $metadata['rental_rate_per_block']
+            : null;
+        $rentalAmount = isset($metadata['rental_base_amount'])
+            && is_numeric($metadata['rental_base_amount'])
+            ? (float) $metadata['rental_base_amount']
+            : (float) $payment->totalAmount;
         $rider = User::find($payment->userId);
 
         $rental = Rental::create([
@@ -2027,12 +2095,15 @@ protected MaintenanceService $maintenanceService;
             'riderEmail' => $rider?->email,
             'status' => 'active',
             'startTime' => now(),
-            'endTime' => now()->addHours(max($durationHours, 1)),
-            'ratePerHour' => $durationHours > 0 ? round($payment->totalAmount / $durationHours, 2) : $payment->totalAmount,
-            'totalFee' => $payment->totalAmount,
-            'chargedHours' => max($durationHours, 1),
-            'durationMinutes' => max($durationHours, 1) * 60,
-            'durationFormatted' => $durationHours . 'h 0m',
+            'endTime' => now()->addMinutes($durationMinutes),
+            'ratePerHour' => $ratePerBlock !== null
+                ? $ratePerBlock * (60 / self::RENTAL_BLOCK_MINUTES)
+                : ($durationHours > 0 ? round($rentalAmount / $durationHours, 2) : $rentalAmount),
+            'ratePerBlock' => $ratePerBlock,
+            'totalFee' => $rentalAmount,
+            'chargedHours' => (int) ceil($durationMinutes / 60),
+            'durationMinutes' => $durationMinutes,
+            'durationFormatted' => $this->formatDuration($durationMinutes),
             'paymentStatus' => 'paid',
             'paymentMethod' => 'gcash',
         ]);

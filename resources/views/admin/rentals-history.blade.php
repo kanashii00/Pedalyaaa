@@ -577,7 +577,13 @@
                             </td>
                             <td data-label="Fee">
                                 <div class="rv-fee">&#8369;{{ number_format($rental->totalFee ?? 0, 2) }}</div>
-                                <div class="rv-fee__sub">&#8369;{{ number_format($rental->ratePerHour ?? 0, 2) }}/hr</div>
+                                <div class="rv-fee__sub">
+                                    @if($rental->ratePerBlock !== null)
+                                        &#8369;{{ number_format($rental->ratePerBlock, 2) }}/20 min
+                                    @else
+                                        &#8369;{{ number_format($rental->ratePerHour ?? 0, 2) }}/hr
+                                    @endif
+                                </div>
                             </td>
                             <td data-label="Method">
                                 @if($rental->paymentMethod === 'gcash')
@@ -642,12 +648,13 @@
                                             'email'     => $rental->rider->email ?? '',
                                             'bike'      => $rental->bicycle->name ?? 'Unknown',
                                             'serial'    => $rental->bicycle->serialNumber ?? '',
-                                            'bikeRate'  => number_format((float) ($rental->bicycle->hourlyRate ?? $rental->ratePerHour ?? 0), 2),
+                                            'bikeRate'  => number_format((float) ($rental->ratePerBlock ?? $rental->ratePerHour ?? 0), 2),
                                             'start'     => $rental->startTime?->format('M d, Y h:i A') ?? '',
                                             'end'       => $rental->endTime?->format('M d, Y h:i A') ?? '',
                                             'created'   => $rental->created_at?->format('M d, Y h:i A') ?? '',
                                             'duration'  => $durLabel ?? '',
-                                            'rate'      => number_format((float) ($rental->ratePerHour ?? 0), 2),
+                                            'rate'      => number_format((float) ($rental->ratePerBlock ?? $rental->ratePerHour ?? 0), 2),
+                                            'rateUnit'  => $rental->ratePerBlock !== null ? '/20 min' : '/hour',
                                             'baseFee'   => number_format((float) $detailBaseFee, 2),
                                             'hasOverdue'=> (float) ($rental->overdueFee ?? 0) > 0,
                                             'overdue'   => number_format((float) ($rental->overdueFee ?? 0), 2),
@@ -683,7 +690,8 @@
                                             'startIso'  => $rental->startTime?->toIso8601String() ?? '',
                                             'hasEnd'    => (bool) $rental->endTime,
                                             'duration'  => $durLabel,
-                                            'rate'      => number_format((float) ($rental->ratePerHour ?? 0), 2),
+                                            'rate'      => number_format((float) ($rental->ratePerBlock ?? $rental->ratePerHour ?? 0), 2),
+                                            'rateUnit'  => $rental->ratePerBlock !== null ? '/20 min' : '/hour',
                                             'total'     => number_format((float) ($rental->totalFee ?? 0), 2),
                                             'method'    => $rental->paymentMethod === 'gcash' ? 'GCash' : 'Cash',
                                             'payStatus' => ucfirst($rental->paymentStatus ?? 'Unpaid'),
@@ -772,7 +780,7 @@
                         <div class="rv-kv"><dt>Start Time</dt><dd id="rdStart">—</dd></div>
                         <div class="rv-kv"><dt>End Time</dt><dd id="rdEnd">—</dd></div>
                         <div class="rv-kv"><dt>Duration</dt><dd id="rdDuration">—</dd></div>
-                        <div class="rv-kv"><dt>Hourly Rate</dt><dd id="rdRate">—</dd></div>
+                        <div class="rv-kv"><dt>Rate</dt><dd><span id="rdRate">—</span> <span id="rdRateUnit"></span></dd></div>
                         <div class="rv-kv"><dt>Created</dt><dd id="rdCreated">—</dd></div>
                     </dl>
                     <div class="rv-notes" id="rdNotesWrap" style="display:none;"><strong><i class="bi bi-sticky me-1"></i>Notes</strong><span id="rdNotes"></span></div>
@@ -874,7 +882,7 @@
                             <dt>Duration</dt>
                             <dd><span id="rcptDuration">&mdash;</span> <small style="font-weight:500;font-size:10px;color:#c2410c;" id="rcptDurationNote"></small></dd>
                         </div>
-                        <div class="rcpt-kv"><dt>Rate</dt><dd>&#8369;<span id="rcptRate">0.00</span> / hour</dd></div>
+                        <div class="rcpt-kv"><dt>Rate</dt><dd>&#8369;<span id="rcptRate">0.00</span> <span id="rcptRateUnit">/ hour</span></dd></div>
                     </dl>
                 </div>
 
@@ -957,12 +965,13 @@
         setText('rdRider', d.rider);
         setText('rdEmail', d.email);
         setText('rdBike', d.bike);
-        setText('rdBikeSub', (d.serial ? 'SN \u00B7 ' + d.serial : '') + (d.bikeRate ? ' \u00B7 \u20B1' + d.bikeRate + '/hour' : ''));
+        setText('rdBikeSub', (d.serial ? 'SN \u00B7 ' + d.serial : '') + (d.bikeRate ? ' \u00B7 \u20B1' + d.bikeRate + (d.rateUnit || '/hour') : ''));
         setText('rdId', d.id);
         setText('rdStart', d.start);
         setText('rdEnd', d.end);
         setText('rdDuration', d.duration);
         setText('rdRate', d.rate ? '\u20B1' + d.rate : '');
+        setText('rdRateUnit', d.rateUnit || '');
         setText('rdCreated', d.created);
         setText('rdBase', d.baseFee ? '\u20B1' + d.baseFee : '');
         setText('rdOverdue', d.hasOverdue ? '\u20B1' + d.overdue : '');
@@ -1098,6 +1107,7 @@
         if (d.duration && d.hasEnd) { el('rcptDuration').textContent = d.duration; }
         else { refreshLive(); }
         el('rcptRate').textContent = d.rate;
+        el('rcptRateUnit').textContent = d.rateUnit || '/ hour';
         el('rcptTotal').textContent = d.total;
         paintExtensions(d);
         chip(el('rcptMethod'), d.method, d.method === 'GCash' ? 'rcpt-chip--blue' : 'rcpt-chip--green');

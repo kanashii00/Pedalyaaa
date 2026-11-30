@@ -54,7 +54,7 @@
                 <th class="sortable">Battery <span class="sort-ind"></span></th>
                 <th class="sortable">Lock <span class="sort-ind"></span></th>
                 <th class="sortable">Condition <span class="sort-ind"></span></th>
-                <th class="sortable">Hourly Rate <span class="sort-ind"></span></th>
+                <th class="sortable">Rental Rate <span class="sort-ind"></span></th>
                 <th class="sortable">Last Updated <span class="sort-ind"></span></th>
                 <th>Actions</th>
             </tr>
@@ -169,8 +169,8 @@
                     <td data-label="Condition">
                         <span class="cell-value" title="{{ ucfirst($bike->condition ?? 'good') }}">{{ ucfirst($bike->condition ?? 'good') }}</span>
                     </td>
-                    <td data-label="Hourly Rate">
-                        <span class="cell-value" title="₱{{ number_format($bike->hourlyRate, 2) }}/hr">₱{{ number_format($bike->hourlyRate, 2) }}/hr</span>
+                    <td data-label="Rental Rate">
+                        <span class="cell-value" title="₱{{ number_format($rentalRatePerBlock, 2) }} per 20 minutes">₱{{ number_format($rentalRatePerBlock, 2) }}/20 min</span>
                     </td>
                     <td data-label="Last Updated">
                         <small class="text-muted" title="{{ $bike->updated_at->format('M j, Y g:i A') }}">
@@ -378,8 +378,8 @@
                                 <input type="text" name="serialNumber" class="form-control" value="{{ $bike->serialNumber }}" required>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label">Hourly Rate (₱)</label>
-                                <input type="number" name="hourlyRate" class="form-control" value="{{ $bike->hourlyRate }}" step="0.01" min="0" required>
+                                <label class="form-label">Rental Rate</label>
+                                <div class="form-control bg-light">₱{{ number_format($rentalRatePerBlock, 2) }} per started 20-minute block</div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Wheel Circumference (m)</label>

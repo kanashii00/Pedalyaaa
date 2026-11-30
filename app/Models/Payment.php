@@ -121,6 +121,17 @@ class Payment extends Model
         return $this->status === 'refunded';
     }
 
+    public function detailsWithRentalPricingSnapshot(array $details): array
+    {
+        $pricingSnapshot = $this->paymentDetails['rental_pricing'] ?? null;
+
+        if (is_array($pricingSnapshot)) {
+            $details['rental_pricing'] = $pricingSnapshot;
+        }
+
+        return $details;
+    }
+
     /**
      * Whether part of the final rental charge is still outstanding.
      *

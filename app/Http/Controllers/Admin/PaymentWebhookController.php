@@ -95,7 +95,7 @@ class PaymentWebhookController extends Controller
 
         $payment->update([
             'status' => 'paid',
-            'paymentDetails' => $data,
+            'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($data),
             'paidAt' => now(),
             'amountPaid' => $payment->totalAmount,
             'balanceDue' => 0,
@@ -121,7 +121,7 @@ class PaymentWebhookController extends Controller
 
         $payment->update([
             'status' => 'failed',
-            'paymentDetails' => $data,
+            'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($data),
             'failureReason' => $failureReason,
             'balanceDue' => 0,
         ]);
@@ -142,7 +142,7 @@ class PaymentWebhookController extends Controller
         if ($payment && $payment->status !== 'processing') {
             $payment->update([
                 'status' => 'processing',
-                'paymentDetails' => $data,
+                'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($data),
             ]);
         }
 
@@ -187,7 +187,7 @@ class PaymentWebhookController extends Controller
     {
         $payment->update([
             'status' => 'paid',
-            'paymentDetails' => $data,
+            'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($data),
             'paidAt' => now(),
             'amountPaid' => $payment->totalAmount,
             'balanceDue' => 0,
@@ -210,7 +210,7 @@ class PaymentWebhookController extends Controller
             if ($payment && $payment->status === 'pending') {
                 $payment->update([
                     'status' => 'expired',
-                    'paymentDetails' => $data,
+                    'paymentDetails' => $payment->detailsWithRentalPricingSnapshot($data),
                     'expiredAt' => now(),
                     'balanceDue' => 0,
                 ]);

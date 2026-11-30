@@ -12,7 +12,7 @@ class SystemSettingsSeeder extends Seeder
         $settings = [
             ['key' => 'system_name', 'value' => 'Pedalya IoT Bicycle Rental'],
             ['key' => 'system_version', 'value' => '2.0.0'],
-            ['key' => 'rental_rate_per_hour', 'value' => '15.00'],
+            ['key' => 'rentalRatePerBlock', 'value' => '30.00'],
             ['key' => 'max_rental_duration_hours', 'value' => '12'],
             ['key' => 'deposit_amount', 'value' => '100.00'],
             ['key' => 'late_fee_per_hour', 'value' => '25.00'],

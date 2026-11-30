@@ -660,14 +660,16 @@ class RentalServiceTest extends TestCase
         $result = $service->calculateFees(
             now()->subHours(2)->toDateTimeString(),
             now()->toDateTimeString(),
-            15.00
+            90.00,
+            30.00
         );
 
         $this->assertArrayHasKey('totalFee', $result);
         $this->assertArrayHasKey('durationMinutes', $result);
         $this->assertArrayHasKey('durationFormatted', $result);
         $this->assertArrayHasKey('chargedHours', $result);
-        $this->assertSame(15.00, $result['ratePerHour']);
+        $this->assertSame(90.00, $result['ratePerHour']);
+        $this->assertSame(180.00, $result['totalFee']);
         $this->assertGreaterThanOrEqual(2, $result['chargedHours']);
     }
 
@@ -681,11 +683,12 @@ class RentalServiceTest extends TestCase
         $result = $service->calculateFees(
             now()->subHour()->toDateTimeString(),
             null,
-            20.00
+            90.00,
+            30.00
         );
 
         $this->assertArrayHasKey('totalFee', $result);
-        $this->assertGreaterThan(0, $result['totalFee']);
+        $this->assertGreaterThanOrEqual(90.00, $result['totalFee']);
     }
 
     public function test_create_rental_from_paid_payment(): void
@@ -730,7 +733,9 @@ class RentalServiceTest extends TestCase
             'totalAmount' => 30.00,
             'currency' => 'PHP',
             'status' => 'paid',
-            'metadata' => ['rental_duration_hours' => 2],
+            'paymentDetails' => [
+                'rental_pricing' => ['rental_duration_hours' => 2],
+            ],
         ]);
 
         $rental = $service->createRentalFromPaidPayment($payment);

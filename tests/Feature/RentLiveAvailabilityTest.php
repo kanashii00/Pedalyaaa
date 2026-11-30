@@ -239,7 +239,7 @@ class RentLiveAvailabilityTest extends TestCase
 
     // ---------------- Rendering cannot produce NaN ----------------
 
-    public function test_a_zero_hourly_rate_bicycle_uses_the_fixed_minute_rate(): void
+    public function test_a_zero_hourly_rate_bicycle_uses_the_fixed_block_rate(): void
     {
         $rider = $this->rider();
         $this->makeBicycle([
@@ -253,8 +253,8 @@ class RentLiveAvailabilityTest extends TestCase
 
         $payload = $this->cardPayload($html, 'PDY-N1');
 
-        $this->assertIsNumeric($payload['ratePerMinute'], 'the rate reaches the client as a number');
-        $this->assertSame(RentalService::RENTAL_RATE_PER_MINUTE, (float) $payload['ratePerMinute']);
+        $this->assertIsNumeric($payload['ratePerBlock'], 'the rate reaches the client as a number');
+        $this->assertSame(RentalService::RENTAL_RATE_PER_BLOCK, (float) $payload['ratePerBlock']);
         $this->assertSame(90, $payload['battery']);
         $this->assertNoNonFinite($html);
     }
@@ -282,7 +282,7 @@ class RentLiveAvailabilityTest extends TestCase
         $this->assertSame(0, Rental::count());
     }
 
-    public function test_bicycle_hourly_rate_does_not_override_the_fixed_minute_estimate(): void
+    public function test_bicycle_hourly_rate_does_not_override_the_fixed_block_estimate(): void
     {
         $rider = $this->rider();
         $this->makeBicycle([
@@ -293,7 +293,7 @@ class RentLiveAvailabilityTest extends TestCase
 
         $html = $this->actingAs($rider)->get(route('rider.rentals.create'))->getContent();
 
-        $this->assertStringContainsString('"ratePerMinute":1.5', $html);
+        $this->assertStringContainsString('"ratePerBlock":30', $html);
         $this->assertNoNonFinite($html);
     }
 
@@ -312,11 +312,12 @@ class RentLiveAvailabilityTest extends TestCase
         $rental = app(RentalService::class)->startRental($rider, $bicycle->id, 60, 'cash');
 
         $this->assertSame(
-            RentalService::RENTAL_RATE_PER_MINUTE,
-            (float) $payload['ratePerMinute'],
-            'the card uses the same fixed per-minute rate as rental creation'
+            RentalService::RENTAL_RATE_PER_BLOCK,
+            (float) $payload['ratePerBlock'],
+            'the card uses the same fixed block rate as rental creation'
         );
         $this->assertSame(RentalService::RENTAL_RATE_PER_HOUR, (float) $rental->ratePerHour);
+        $this->assertSame(RentalService::RENTAL_RATE_PER_BLOCK, (float) $rental->ratePerBlock);
         $this->assertSame(90.0, (float) $rental->totalFee);
     }
 

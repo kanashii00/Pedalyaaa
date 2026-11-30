@@ -47,7 +47,7 @@ class RentController extends Controller
             'geofenceGeoJson' => app(GeofenceService::class)->shapeGeoJson($geofence),
             'selectableBicycleIds' => $this->selectableBicycleIds(),
             'maxDurationMinutes' => $this->maxDurationMinutes(),
-            'rentalRatePerMinute' => RentalService::RENTAL_RATE_PER_MINUTE,
+            'rentalRatePerBlock' => $this->rentalService->rentalRatePerBlock(),
         ]);
     }
 

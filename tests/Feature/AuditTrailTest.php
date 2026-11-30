@@ -205,14 +205,19 @@ class AuditTrailTest extends TestCase
 
         $this->from(route('admin.bicycles.index'))
             ->actingAs($admin)
-            ->put(route('admin.bicycles.update', $bike->id), ['hourlyRate' => 25])
+            ->put(route('admin.bicycles.update', $bike->id), [
+                'name' => 'Renamed Bike',
+                'hourlyRate' => 25,
+            ])
             ->assertSessionHasNoErrors();
 
         $log = $this->latestAudit('bicycle_updated');
         $this->assertSame($admin->id, $log->userId);
         $this->assertSame($bike->id, $log->details['bicycleId']);
-        $this->assertEqualsWithDelta(15.00, (float) $log->details['changes']['hourlyRate']['from'], 0.001);
-        $this->assertEqualsWithDelta(25.00, (float) $log->details['changes']['hourlyRate']['to'], 0.001);
+        $this->assertSame('Test Bike', $log->details['changes']['name']['from']);
+        $this->assertSame('Renamed Bike', $log->details['changes']['name']['to']);
+        $this->assertArrayNotHasKey('hourlyRate', $log->details['changes']);
+        $this->assertSame(15.0, (float) $bike->fresh()->hourlyRate);
     }
 
     public function test_manual_lock_records_actor_and_previous_state(): void
@@ -310,16 +315,16 @@ class AuditTrailTest extends TestCase
     public function test_settings_update_captures_before_and_after_values(): void
     {
         $admin = $this->makeAdmin();
-        \App\Models\SystemSetting::updateOrCreate(['key' => 'rentalRatePerHour'], ['value' => '15']);
+        \App\Models\SystemSetting::updateOrCreate(['key' => 'rentalRatePerBlock'], ['value' => '15']);
 
         $this->actingAs($admin)
-            ->put(route('admin.settings.update'), ['rentalRatePerHour' => 25])
+            ->put(route('admin.settings.update'), ['rentalRatePerBlock' => 25])
             ->assertOk();
 
         $log = $this->latestAudit('system_settings_updated');
         $this->assertSame($admin->id, $log->userId);
-        $this->assertSame('15', (string) $log->details['changes']['rentalRatePerHour']['from']);
-        $this->assertSame('25', (string) $log->details['changes']['rentalRatePerHour']['to']);
+        $this->assertSame('15', (string) $log->details['changes']['rentalRatePerBlock']['from']);
+        $this->assertSame('25', (string) $log->details['changes']['rentalRatePerBlock']['to']);
     }
 
     // ---- Safeguards ----

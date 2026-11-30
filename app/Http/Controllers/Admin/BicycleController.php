@@ -12,6 +12,7 @@ use App\Services\GeofenceService;
 use App\Services\GpsIngestService;
 use App\Services\IoTService;
 use App\Services\MaintenanceService;
+use App\Services\RentalService;
 use App\Services\TheftDetectionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -25,6 +26,7 @@ class BicycleController extends Controller
     public function __construct(
         private IoTService $iotService,
         private MaintenanceService $maintenanceService,
+        private RentalService $rentalService,
     ) {}
 
     public function index(Request $request): Response
@@ -58,21 +60,27 @@ class BicycleController extends Controller
             ->latest()
             ->paginate(20);
 
-        return response()->view('admin.bicycles', compact('bicycles'));
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
+
+        return response()->view('admin.bicycles', compact('bicycles', 'rentalRatePerBlock'));
     }
 
     public function show(int $id): Response
     {
         $bicycle = Bicycle::with(['latestTelemetry', 'latestGpsLog', 'currentRiderUser'])->findOrFail($id);
 
-        return response()->view('admin.bicycles.show', compact('bicycle'));
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
+
+        return response()->view('admin.bicycles.show', compact('bicycle', 'rentalRatePerBlock'));
     }
 
     public function create(): Response
     {
         $nextSerial = $this->generateSerialNumber();
 
-        return response()->view('admin.bicycles.create', compact('nextSerial'));
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
+
+        return response()->view('admin.bicycles.create', compact('nextSerial', 'rentalRatePerBlock'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -80,7 +88,6 @@ class BicycleController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'model' => ['nullable', 'string', 'max:255'],
-            'hourlyRate' => ['required', 'numeric', 'min:0'],
             'wheelCircumferenceM' => ['nullable', 'numeric', 'between:0.5,4'],
             'description' => ['nullable', 'string', 'max:1000'],
             'currentLat' => ['nullable', 'numeric'],
@@ -94,7 +101,7 @@ class BicycleController extends Controller
             'serialNumber' => $serialNumber,
             'model' => $validated['model'] ?? 'Beach Cruiser',
             'description' => $validated['description'] ?? null,
-            'hourlyRate' => $validated['hourlyRate'],
+            'hourlyRate' => $this->rentalService->rentalRatePerBlock() * 3,
             'wheelCircumferenceM' => $validated['wheelCircumferenceM'] ?? null,
             // A newly added unit is parked, not deployed: it has no smart lock
             // fitted, so it starts out of service and cannot be rented until it
@@ -167,7 +174,6 @@ class BicycleController extends Controller
             'model' => ['nullable', 'string', 'max:255'],
             'batteryLevel' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'status' => ['sometimes', Rule::in(Bicycle::STATUSES)],
-            'hourlyRate' => ['sometimes', 'numeric', 'min:0'],
             'wheelCircumferenceM' => ['sometimes', 'nullable', 'numeric', 'between:0.5,4'],
             'description' => ['nullable', 'string', 'max:1000'],
             'currentLat' => ['nullable', 'numeric'],

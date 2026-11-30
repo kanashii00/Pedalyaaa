@@ -307,7 +307,8 @@
                 'battery' => $bicycle->batteryLevel !== null
                     ? (int) $bicycle->batteryLevel
                     : null,
-                'ratePerMinute' => $rentalRatePerMinute,
+                'ratePerBlock' => $rentalRatePerBlock,
+                'blockMinutes' => \App\Services\RentalService::RENTAL_BLOCK_MINUTES,
             ], JSON_THROW_ON_ERROR);
         @endphp
         <div class="col-lg-4 col-md-6">
@@ -341,7 +342,7 @@
                             @endif
                         </span>
                         <span><strong>IoT-enabled:</strong> {{ $bicycle->isInService() ? 'Yes' : 'No' }}</span>
-                        <span><strong>₱{{ number_format($rentalRatePerMinute, 2) }}/min</strong></span>
+                        <span><strong>₱{{ number_format($rentalRatePerBlock, 2) }}/{{ \App\Services\RentalService::RENTAL_BLOCK_MINUTES }} min</strong></span>
                     </div>
                     @if($isSelectable)
                         <button type="button" class="btn btn-pedalya w-100 justify-content-center mt-3"
@@ -392,7 +393,7 @@
                 <div class="bg-light rounded p-3 mb-3">
                     <div class="row text-center">
                         <div class="col-4"><small class="text-muted d-block">Battery</small><strong id="modalBikeBattery">0%</strong></div>
-                        <div class="col-4"><small class="text-muted d-block">Rate</small><strong id="modalBikeRate">₱1.50/min</strong></div>
+                        <div class="col-4"><small class="text-muted d-block">Rate</small><strong id="modalBikeRate">₱{{ number_format($rentalRatePerBlock, 2) }}/20 min</strong></div>
                         <div class="col-4"><small class="text-muted d-block">Status</small><strong class="text-success">Available</strong></div>
                     </div>
                 </div>
@@ -421,7 +422,7 @@
                 </div>
                 <div class="bg-primary-custom text-white rounded p-3 text-center mb-3">
                     <small>Estimated Cost</small>
-                    <h4 class="mb-0" id="costDisplay">₱90.00</h4>
+                    <h4 class="mb-0" id="costDisplay">₱{{ number_format($rentalRatePerBlock * 3, 2) }}</h4>
                 </div>
 
                 <!-- Payment Method -->
@@ -474,9 +475,10 @@
 
 @section('scripts')
 <script>
-    // Rates come from the card's data attribute as a coerced number, so this can
-// never be null/undefined and every cost calculation below stays numeric.
-    var currentRate = {{ $rentalRatePerMinute }};
+    // The server supplies the configured rate and block size; it recalculates
+    // the final estimate authoritatively when the rental is created.
+    var currentRatePerBlock = {{ $rentalRatePerBlock }};
+    var rentalBlockMinutes = {{ \App\Services\RentalService::RENTAL_BLOCK_MINUTES }};
 
     function selectBicycle(trigger) {
         var payload;
@@ -486,17 +488,17 @@
             return;
         }
 
-        var rate = parseFloat(payload.ratePerMinute);
+        var rate = parseFloat(payload.ratePerBlock);
         if (!isFinite(rate) || isNaN(rate)) rate = 0;
 
-        currentRate = rate;
+        currentRatePerBlock = rate;
         document.getElementById('selectedBicycleId').value = payload.id;
         document.getElementById('modalBikeName').textContent = payload.name;
         document.getElementById('modalBikeBattery').textContent =
             payload.battery === null || payload.battery === undefined
                 ? 'Not reported'
                 : payload.battery + '%';
-        document.getElementById('modalBikeRate').textContent = '₱' + rate.toFixed(2) + '/min';
+        document.getElementById('modalBikeRate').textContent = '₱' + rate.toFixed(2) + '/' + rentalBlockMinutes + ' min';
         clearTermsError();
         updateCost();
         new bootstrap.Modal(document.getElementById('rentalModal')).show();
@@ -585,10 +587,10 @@
         var mins = check.mins;
         document.getElementById('durationDisplay').textContent = formatDuration(mins);
 
-        var rate = parseFloat(currentRate);
+        var rate = parseFloat(currentRatePerBlock);
         if (!isFinite(rate) || isNaN(rate)) rate = 0;
 
-        var total = mins * rate;
+        var total = Math.ceil(mins / rentalBlockMinutes) * rate;
 
         document.getElementById('selectedDuration').value = mins;
         document.getElementById('costDisplay').textContent = money(total);
@@ -814,7 +816,8 @@
                 'lng' => (float) $b->currentLng,
                 'name' => $b->serialNumber . ' ' . $b->name,
                 'battery' => $b->batteryLevel !== null ? (int) $b->batteryLevel : null,
-                'ratePerMinute' => $rentalRatePerMinute,
+                'ratePerBlock' => $rentalRatePerBlock,
+                'blockMinutes' => \App\Services\RentalService::RENTAL_BLOCK_MINUTES,
             ])) !!};
         var hasBikes = bicycles.length > 0;
         // The operator's configured geofence: used as the fallback map centre and

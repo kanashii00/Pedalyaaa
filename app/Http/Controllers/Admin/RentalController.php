@@ -69,8 +69,12 @@ class RentalController extends Controller
         // Unfiltered size of the queue. With no filters applied this is exactly
         // $rentals->total(), and it is the same number the sidebar badge shows.
         $activeRentalCount = Rental::activeListCount();
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
 
-        return response()->view('admin.rentals', compact('rentals', 'bicyclesList', 'ridersList', 'activeRentalCount'));
+        return response()->view(
+            'admin.rentals',
+            compact('rentals', 'bicyclesList', 'ridersList', 'activeRentalCount', 'rentalRatePerBlock')
+        );
     }
 
     public function history(Request $request): Response
@@ -109,8 +113,12 @@ class RentalController extends Controller
 
         $bicyclesList = Bicycle::orderBy('name')->get();
         $ridersList = User::where('role', User::ROLE_RIDER)->orderBy('name')->get();
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
 
-        return response()->view('admin.rentals-history', compact('rentals', 'bicyclesList', 'ridersList'));
+        return response()->view(
+            'admin.rentals-history',
+            compact('rentals', 'bicyclesList', 'ridersList', 'rentalRatePerBlock')
+        );
     }
 
     public function returns(Request $request): Response
@@ -180,17 +188,20 @@ class RentalController extends Controller
                 ->count(),
         ];
 
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
+
         return response()->view(
             'admin.rentals-returns',
-            compact('rentals', 'bicyclesList', 'ridersList', 'summary', 'view', 'overdueStats')
+            compact('rentals', 'bicyclesList', 'ridersList', 'summary', 'view', 'overdueStats', 'rentalRatePerBlock')
         );
     }
 
     public function show(int $id): Response
     {
         $rental = Rental::with(['bicycle', 'rider', 'payment'])->findOrFail($id);
+        $rentalRatePerBlock = $this->rentalService->rentalRatePerBlock();
 
-        return response()->view('admin.rentals.show', compact('rental'));
+        return response()->view('admin.rentals.show', compact('rental', 'rentalRatePerBlock'));
     }
 
     /**

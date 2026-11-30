@@ -27,9 +27,10 @@ class RideExtensionTest extends TestCase
             'expectedEndTime' => now()->addMinutes(30),
             'durationMinutes' => 60,
             'durationFormatted' => '1h 0m',
-            'totalFee' => 15.00,
+            'totalFee' => 90.00,
             'chargedHours' => 1,
-            'ratePerHour' => 15.00,
+            'ratePerHour' => 90.00,
+            'ratePerBlock' => 30.00,
         ], $overrides);
 
         if (! isset($attributes['riderId'])) {
@@ -60,8 +61,8 @@ class RideExtensionTest extends TestCase
         $this->assertSame(60, (int) $rental->extendedMinutes);
         $this->assertSame(120, (int) $rental->durationMinutes);
         $this->assertSame(2, (int) $rental->chargedHours);
-        $this->assertEquals(30.0, (float) $rental->totalFee);
-        $this->assertEquals(15.0, (float) $rental->extensionFee);
+        $this->assertEquals(180.0, (float) $rental->totalFee);
+        $this->assertEquals(90.0, (float) $rental->extensionFee);
         $this->assertTrue($originalEnd->copy()->addHour()->equalTo($rental->expectedEndTime));
         $this->assertCount(1, $rental->extensions ?? []);
         $this->assertNotNull($rental->lastExtendedAt);
@@ -96,7 +97,7 @@ class RideExtensionTest extends TestCase
         $this->assertNull($rental->warningSentAt);
         $this->assertSame(1, (int) $rental->extensionCount);
         $this->assertTrue($rental->expectedEndTime->isFuture());
-        $this->assertEquals(30.0, (float) $rental->totalFee);
+        $this->assertEquals(150.0, (float) $rental->totalFee);
     }
 
     public function test_extension_beyond_maximum_duration_is_rejected(): void
@@ -138,7 +139,7 @@ class RideExtensionTest extends TestCase
             'startTime' => now()->subMinutes(20),
             'expectedEndTime' => now()->addMinutes(10),
             'durationMinutes' => 30,
-            'totalFee' => 15.00,
+            'totalFee' => 60.00,
             'chargedHours' => 1,
         ]);
 
@@ -146,16 +147,16 @@ class RideExtensionTest extends TestCase
 
         $result = $service->endRideAndSettle($rental->fresh(), $this->admin, ['condition' => 'good']);
 
-        // Elapsed ride time alone would only bill ~20 minutes (1 charged hour,
-        // PHP 15), but the purchased extension sets the fee floor, and that
+        // The purchased extension advances the rental into another 20-minute
+        // pricing block, and that
         // floored figure is what the receipt reports as the base fee.
-        $this->assertEquals(30.0, (float) $result['fees']['baseFee']);
-        $this->assertEquals(30.0, (float) $result['fees']['finalFee']);
+        $this->assertEquals(90.0, (float) $result['fees']['baseFee']);
+        $this->assertEquals(90.0, (float) $result['fees']['finalFee']);
         $this->assertEquals(0.0, (float) $result['fees']['latePenalty']);
-        $this->assertEquals(30.0, (float) $rental->fresh()->finalFee);
+        $this->assertEquals(90.0, (float) $rental->fresh()->finalFee);
     }
 
-    public function test_unextended_rental_settlement_is_unchanged(): void
+    public function test_unextended_rental_settlement_preserves_the_booking_estimate(): void
     {
         $rider = $this->makeRider();
         $service = app(RentalService::class);
@@ -165,14 +166,14 @@ class RideExtensionTest extends TestCase
             'startTime' => now()->subMinutes(20),
             'expectedEndTime' => now()->addMinutes(10),
             'durationMinutes' => 30,
-            'totalFee' => 15.00,
+            'totalFee' => 60.00,
             'chargedHours' => 1,
         ]);
 
         $result = $service->endRideAndSettle($rental, $this->admin, ['condition' => 'good']);
 
-        // No extension: the legacy behavior bills from actual elapsed time.
-        $this->assertEquals(15.0, (float) $result['fees']['finalFee']);
+        // The saved estimate remains authoritative even when the ride ends early.
+        $this->assertEquals(60.0, (float) $result['fees']['finalFee']);
         $this->assertSame(0, (int) $rental->fresh()->extensionCount);
     }
 

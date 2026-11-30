@@ -69,7 +69,11 @@
                 <tbody>
                     <tr><th class="text-muted" style="width:45%">Rental ID</th><td>{{ $rental->rentalId }}</td></tr>
                     <tr><th class="text-muted">Bicycle</th><td>{{ $rental->bicycle->name ?? $rental->bicycleName }} ({{ $rental->bicycleSerial ?? '—' }})</td></tr>
-                    <tr><th class="text-muted">Rate Per Hour</th><td>₱{{ number_format($rental->ratePerHour, 2) }}</td></tr>
+                    @if($rental->ratePerBlock !== null)
+                        <tr><th class="text-muted">Rate Per 20 Minutes</th><td>₱{{ number_format($rental->ratePerBlock, 2) }}</td></tr>
+                    @else
+                        <tr><th class="text-muted">Legacy Hourly Rate</th><td>₱{{ number_format($rental->ratePerHour ?? 0, 2) }}</td></tr>
+                    @endif
                     <tr><th class="text-muted">Start Time</th><td>{{ $rental->startTime ? $rental->startTime->format('M d, Y g:i A') : '—' }}</td></tr>
                     <tr><th class="text-muted">Return Submitted At</th><td>{{ $rental->returnRequestedAt ? $rental->returnRequestedAt->format('M d, Y g:i A') : '—' }}</td></tr>
                     <tr><th class="text-muted">End Time</th><td>{{ $rental->endTime ? $rental->endTime->format('M d, Y g:i A') : '—' }}</td></tr>

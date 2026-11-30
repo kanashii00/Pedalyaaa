@@ -202,7 +202,12 @@
                                     // The same ceiling the server enforces: an extension can never
                                     // push the rental past the configured maximum rental length.
                                     $extMaxMinutes = (int) \App\Models\SystemSetting::getValue('rentalMaxDurationHours', 12) * 60;
-                                    $extRate = (float) ($activeRental->ratePerHour ?? 15);
+                                    $extRatePerBlock = $activeRental->ratePerBlock !== null
+                                        ? (float) $activeRental->ratePerBlock
+                                        : (float) \App\Models\SystemSetting::getValue(
+                                            'rentalRatePerBlock',
+                                            \App\Services\RentalService::RENTAL_RATE_PER_BLOCK
+                                        );
                                     $extOptions = array_values(array_filter([30, 60, 120, 180], function ($m) use ($activeRental, $extMaxMinutes) {
                                         return ($activeRental->durationMinutes ?? 0) + $m <= $extMaxMinutes;
                                     }));
@@ -394,14 +399,18 @@
                 <p class="mb-3" style="font-size:0.88rem;color:#6b6b6b;">
                     Bicycle <strong>{{ $activeRental->bicycle->serialNumber ?? 'N/A' }}</strong> &middot;
                     current fee <strong>&#8369;{{ number_format($activeRental->totalFee ?? 0, 2) }}</strong>.
-                    Extra time is charged at <strong>&#8369;{{ number_format($extRate, 2) }}/hour</strong>
-                    (part of an hour counts as a full hour) and is added to your rental fee, payable on return.
+                    Extra time is charged at <strong>&#8369;{{ number_format($extRatePerBlock, 2) }}/started 20-minute block</strong>
+                    (each started 20-minute block counts in full) and is added to your rental fee, payable on return.
                 </p>
                 <div class="d-grid gap-2">
                     @foreach($extOptions as $extMinutes)
                         @php
-                            $extHours = max((int) ceil($extMinutes / 60), 1);
-                            $extFee = round($extRate * $extHours, 2);
+                            $extFee = \App\Services\RentalService::extensionCostForMinutes(
+                                (int) ($activeRental->durationMinutes ?? 0),
+                                (int) $extMinutes,
+                                $extRatePerBlock,
+                                (float) ($activeRental->totalFee ?? 0)
+                            );
                             $extLabel = $extMinutes < 60
                                 ? $extMinutes . ' minutes'
                                 : ($extMinutes % 60 === 0

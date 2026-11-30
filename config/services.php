@@ -33,7 +33,7 @@ return [
     ],
 
     'rental' => [
-        'rate_per_hour' => (float) env('RENTAL_RATE_PER_HOUR', 15.00),
+        'rate_per_block' => (float) env('RENTAL_RATE_PER_BLOCK', 30.00),
         'max_duration_hours' => (int) env('RENTAL_MAX_DURATION_HOURS', 12),
         'deposit_amount' => (float) env('DEPOSIT_AMOUNT', 100.00),
     ],
