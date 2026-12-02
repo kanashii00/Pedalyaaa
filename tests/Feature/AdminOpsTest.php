@@ -52,6 +52,19 @@ class AdminOpsTest extends TestCase
             ->assertDontSee('lateReturnPenaltyPerHour');
     }
 
+    public function test_settings_success_flash_uses_the_toast_without_an_inline_banner(): void
+    {
+        $this->adminAuth();
+
+        $this->withSession(['success' => 'Settings updated successfully.'])
+            ->get(route('admin.settings.index'))
+            ->assertOk()
+            ->assertDontSee('alert alert-success alert-dismissible', false)
+            ->assertSee('id="adminToasts"', false)
+            ->assertSee('flashSuccess', false)
+            ->assertSee('Settings updated successfully.', false);
+    }
+
     public function test_settings_rejects_retired_late_penalty_rate(): void
     {
         $this->adminAuth();
@@ -120,7 +133,9 @@ class AdminOpsTest extends TestCase
     public function test_settings_update_validation_error(): void
     {
         $this->adminAuth();
-        $this->put(route('admin.settings.update'), ['rentalRatePerBlock' => -5])
+
+        $this->from(route('admin.settings.index'))
+            ->put(route('admin.settings.update'), ['rentalRatePerBlock' => -5])
             ->assertSessionHasErrors('rentalRatePerBlock');
     }
 
@@ -142,9 +157,7 @@ class AdminOpsTest extends TestCase
         $bike = $this->makeBicycle();
         $inc = Accident::create(['bicycleId' => $bike->id, 'type' => 'impact_detected', 'severity' => 'moderate', 'acknowledged' => false]);
 
-        // The structured toast payload keeps the top-right toast (same title,
-        // message and type the layout's flash handler renders) while
-        // suppressing the competing in-page success banner.
+        // The structured payload preserves this action's custom top-right toast.
         $this->post(route('admin.accidents.acknowledge', $inc->id))
             ->assertRedirect()
             ->assertSessionHas('toast', fn ($toast) => $toast['type'] === 'success'

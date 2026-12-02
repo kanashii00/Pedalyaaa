@@ -595,8 +595,7 @@ class AdminRentalTest extends TestCase
             ->assertSessionHas('success')
             ->assertSessionHas('toast');
 
-        // The competing full-width success banner is suppressed when the
-        // structured toast carries the same message: exactly one notification.
+        // The shared layout renders the structured toast without an inline banner.
         $this->actingAs($this->admin)->get(route('admin.rentals.returns'))
             ->assertOk()
             ->assertDontSee('alert-pedalya alert-success', false)
@@ -604,7 +603,7 @@ class AdminRentalTest extends TestCase
             ->assertSee('Return confirmed successfully', false);
     }
 
-    public function test_plain_success_without_toast_data_keeps_the_banner(): void
+    public function test_plain_success_without_toast_data_uses_toast_without_banner(): void
     {
         $rider = $this->makeRider();
         $bike = $this->makeBicycle(['status' => Bicycle::STATUS_AVAILABLE]);
@@ -621,7 +620,10 @@ class AdminRentalTest extends TestCase
 
         $this->actingAs($this->admin)->get(route('admin.rentals.index'))
             ->assertOk()
-            ->assertSee('alert-pedalya alert-success', false);
+            ->assertDontSee('alert-pedalya alert-success', false)
+            ->assertSee('id="adminToasts"', false)
+            ->assertSee('flashSuccess', false)
+            ->assertSee('Rental approved successfully.', false);
     }
 
     public function test_process_return_service_exception_returns_error(): void

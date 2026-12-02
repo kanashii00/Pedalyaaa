@@ -166,11 +166,7 @@ class MaintenanceController extends Controller
 
     public function updateStatus(Request $request, int $id): RedirectResponse
     {
-        return $this->updateMaintenanceStatus($request, $id, 'maintenance_status_updated', 'Maintenance status updated.')
-            // The shared admin layout still turns the success flash below into
-            // its normal top-right toast. This flag suppresses only the
-            // redundant in-page banner for Maintenance Schedule status edits.
-            ->with('suppressSuccessBanner', true);
+        return $this->updateMaintenanceStatus($request, $id, 'maintenance_status_updated', 'Maintenance status updated.');
     }
 
     private function updateMaintenanceStatus(Request $request, int $id, string $auditAction, string $successMessage): RedirectResponse

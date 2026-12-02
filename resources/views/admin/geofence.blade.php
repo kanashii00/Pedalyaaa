@@ -281,13 +281,6 @@
 @endsection
 
 @section('content')
-@if(session('success'))
-    <div class="alert alert-pedalya alert-success alert-dismissible fade show" role="alert">
-        <i class="bi bi-check-circle-fill me-2"></i>{{ session('success') }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-@endif
-
 {{-- Live Zone Stats --}}
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3">

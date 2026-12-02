@@ -8,13 +8,6 @@
 @endsection
 
 @section('content')
-@if(session('success'))
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        <i class="bi bi-check-circle me-1"></i>{{ session('success') }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-@endif
-
 <form action="{{ route('admin.settings.update') }}" method="POST" id="settingsForm" class="admin-form">
     @csrf
     @method('PUT')

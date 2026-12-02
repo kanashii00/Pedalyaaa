@@ -214,7 +214,7 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
         $this->assertSame(Bicycle::STATUS_AVAILABLE, $bike->fresh()->status);
     }
 
-    public function test_schedule_status_updates_keep_the_success_toast_but_suppress_its_duplicate_banner(): void
+    public function test_schedule_status_updates_use_the_success_toast_without_a_banner(): void
     {
         $admin = $this->makeAdmin();
         $bike = $this->makeBicycle(['status' => Bicycle::STATUS_MAINTENANCE]);
@@ -228,9 +228,15 @@ class AdminMaintenanceMonitoringGeofenceTest extends TestCase
             ->post(route('admin.maintenance.updateStatus', $record->id), ['status' => 'in_progress'])
             ->assertRedirect(route('admin.maintenance.index'))
             ->assertSessionHas('success', 'Maintenance status updated.')
-            ->assertSessionHas('suppressSuccessBanner', true);
+            ->assertSessionMissing('suppressSuccessBanner');
 
         $this->assertSame(MaintenanceRecord::STATUS_IN_PROGRESS, $record->fresh()->status);
+
+        $this->actingAs($admin)->get(route('admin.maintenance.index'))
+            ->assertOk()
+            ->assertDontSee('alert-pedalya alert-success', false)
+            ->assertSee('id="adminToasts"', false)
+            ->assertSee('Maintenance status updated.', false);
     }
 
     public function test_maintenance_update_status_blocked_after_completion(): void
